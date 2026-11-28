@@ -15,6 +15,11 @@ interface CardDeckProps {
   quickDrawLabel?: string;
   compact?: boolean;
   disabled?: boolean;
+  readerMode?: boolean;
+  autoStart?: boolean;
+  question?: string;
+  getPositionGuide?: (position: SpreadPosition, index: number, total: number) => string;
+  getPickWhisper?: (drawn: DrawnCard, index: number, total: number) => string;
 }
 
 type DeckPhase = 'idle' | 'shuffling' | 'picking';
@@ -22,6 +27,7 @@ type DeckPhase = 'idle' | 'shuffling' | 'picking';
 const DECK_SIZE = 5;
 const SHUFFLE_MS = 1500;
 const PICK_COMPLETE_MS = 750;
+const READER_PICK_COMPLETE_MS = 950;
 const COPIES = [0, 1, 2] as const;
 const DRAG_THRESHOLD_PX = 6;
 const SETTLE_MOVE_PX = 8;
@@ -50,13 +56,21 @@ export function CardDeck({
   quickDrawLabel = '替我抽',
   compact = false,
   disabled = false,
+  readerMode = false,
+  autoStart = false,
+  question,
+  getPositionGuide,
+  getPickWhisper,
 }: CardDeckProps): ReactElement {
   const [phase, setPhase] = useState<DeckPhase>('idle');
   const [pool, setPool] = useState<DrawnCandidate[]>([]);
   const [pickedIndices, setPickedIndices] = useState<number[]>([]);
+  const [lastWhisper, setLastWhisper] = useState<string | null>(null);
 
-  const shuffleTimer = useRef(0);
   const completeTimer = useRef(0);
+  const autoStartedRef = useRef(false);
+  const mountedRef = useRef(true);
+  const excludeCardIdsRef = useRef(excludeCardIds);
   const scrollRef = useRef<HTMLDivElement>(null);
   const copy0StartRef = useRef<HTMLButtonElement | null>(null);
   const copy1StartRef = useRef<HTMLButtonElement | null>(null);
@@ -71,9 +85,16 @@ export function CardDeck({
     startScrollLeft: 0,
   });
 
+  const pickCompleteMs = readerMode ? READER_PICK_COMPLETE_MS : PICK_COMPLETE_MS;
+
   useEffect(() => {
+    excludeCardIdsRef.current = excludeCardIds;
+  }, [excludeCardIds]);
+
+  useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      window.clearTimeout(shuffleTimer.current);
+      mountedRef.current = false;
       window.clearTimeout(completeTimer.current);
     };
   }, []);
@@ -82,6 +103,28 @@ export function CardDeck({
     settledAnchorRef.current = null;
     scrollRef.current?.classList.remove('deck-ribbon-settled');
   }, []);
+
+  useEffect(() => {
+    if (!autoStart || disabled || autoStartedRef.current) return;
+    autoStartedRef.current = true;
+    queueMicrotask(() => {
+      if (!mountedRef.current) return;
+      window.clearTimeout(completeTimer.current);
+      clearSettled();
+      setPickedIndices([]);
+      setLastWhisper(null);
+      setPhase('shuffling');
+    });
+  }, [autoStart, disabled, clearSettled]);
+
+  useEffect(() => {
+    if (phase !== 'shuffling') return;
+    const timer = window.setTimeout(() => {
+      setPool(createFanPool(undefined, excludeCardIdsRef.current));
+      setPhase('picking');
+    }, SHUFFLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
 
   const wrapScroll = useCallback((el: HTMLDivElement): void => {
     const cycleWidth = cycleWidthRef.current;
@@ -147,17 +190,12 @@ export function CardDeck({
 
   const startShuffle = (): void => {
     if (disabled || phase === 'shuffling') return;
-    window.clearTimeout(shuffleTimer.current);
     window.clearTimeout(completeTimer.current);
     clearSettled();
 
     setPickedIndices([]);
+    setLastWhisper(null);
     setPhase('shuffling');
-
-    shuffleTimer.current = window.setTimeout(() => {
-      setPool(createFanPool(undefined, excludeCardIds));
-      setPhase('picking');
-    }, SHUFFLE_MS);
   };
 
   const handlePick = (index: number): void => {
@@ -167,12 +205,26 @@ export function CardDeck({
     const nextIndices = [...pickedIndices, index];
     setPickedIndices(nextIndices);
 
+    const pickedPosIndex = nextIndices.length - 1;
+    const candidate = pool[index];
+    if (candidate && positions[pickedPosIndex]) {
+      const drawn: DrawnCard = {
+        card: candidate.card,
+        isReversed: candidate.isReversed,
+        position: positions[pickedPosIndex],
+      };
+      const whisper = getPickWhisper?.(drawn, pickedPosIndex, positions.length);
+      if (whisper) {
+        setLastWhisper(whisper);
+      }
+    }
+
     if (nextIndices.length >= positions.length) {
       const drawnCards = buildDrawnCards(pool, nextIndices, positions);
       window.clearTimeout(completeTimer.current);
       completeTimer.current = window.setTimeout(() => {
         onComplete(drawnCards);
-      }, PICK_COMPLETE_MS);
+      }, pickCompleteMs);
     }
   };
 
@@ -190,7 +242,7 @@ export function CardDeck({
     window.clearTimeout(completeTimer.current);
     completeTimer.current = window.setTimeout(() => {
       onComplete(drawnCards);
-    }, PICK_COMPLETE_MS);
+    }, pickCompleteMs);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
@@ -267,11 +319,16 @@ export function CardDeck({
 
     let guideText: string;
     if (isDone) {
-      guideText = '牌都抽好了…';
-    } else if (total === 1) {
-      guideText = '凭直觉挑一张牌';
+      guideText = readerMode ? '牌都挑好了，我们一张张来看…' : '牌都抽好了…';
     } else {
-      guideText = `为「${currentPos.nameCn}」挑一张牌（${pickedCount + 1} / ${total}）`;
+      const customGuide = getPositionGuide?.(currentPos, pickedCount, total);
+      if (customGuide) {
+        guideText = customGuide;
+      } else if (total === 1) {
+        guideText = readerMode ? '闭眼停一秒，凭直觉抽一张回应你的牌' : '凭直觉挑一张牌';
+      } else {
+        guideText = `为「${currentPos.nameCn}」挑一张牌（${pickedCount + 1} / ${total}）`;
+      }
     }
 
     const slotWidthClass = compact
@@ -364,6 +421,15 @@ export function CardDeck({
             );
           })}
         </ol>
+
+        {(readerMode || lastWhisper) && (
+          <div
+            className={`reader-whisper-bar mt-3 ${lastWhisper ? 'is-visible' : 'is-empty'}`}
+            aria-live="polite"
+          >
+            {lastWhisper && <p className="anim-fade">{lastWhisper}</p>}
+          </div>
+        )}
 
         <div className="relative mt-2 w-full">
           <button
@@ -487,9 +553,16 @@ export function CardDeck({
 
   const isShuffling = phase === 'shuffling';
   const deckSizeClass = compact ? 'h-32 w-20' : 'h-40 w-24';
+  const trimmedQuestion = question?.trim();
 
   return (
     <div className="flex flex-col items-center gap-5">
+      {readerMode && trimmedQuestion && (
+        <p className="max-w-md text-center font-hand text-[15px] leading-relaxed text-ink-soft">
+          「{trimmedQuestion}」
+        </p>
+      )}
+
       <div className={`relative ${deckSizeClass} ${isShuffling ? 'is-shuffling' : ''}`} aria-hidden>
         {Array.from({ length: DECK_SIZE }, (_, i) => (
           <div
@@ -524,7 +597,15 @@ export function CardDeck({
       </div>
 
       <p className="text-[13px] text-ink-muted" role="status">
-        {isShuffling ? '在心里默念你的问题' : '洗牌后，由你亲手挑出每一张牌'}
+        {readerMode
+          ? isShuffling
+            ? trimmedQuestion
+              ? '我正为你洗牌，请把呼吸放慢，将这个问题留在心里…'
+              : '我正为你洗牌，请把呼吸放慢，把此刻的念头留在心里…'
+            : '洗好牌后，我把牌扇开，由你亲手挑出回应你的那几张。'
+          : isShuffling
+            ? '在心里默念你的问题'
+            : '洗牌后，由你亲手挑出每一张牌'}
       </p>
     </div>
   );
