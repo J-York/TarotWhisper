@@ -30,6 +30,14 @@ import {
   extractSpreadChoiceJson,
   defaultSpreadChoice,
 } from '@/lib/agent/spreadChoice';
+import {
+  buildOracleConsultationMessages,
+  ConsultationTurn,
+  OracleChatMessage,
+  OracleDialogueResult,
+  parseOracleDialogueResponse,
+  stripOracleDirectiveForDisplay,
+} from '@/lib/agent/oracleDialogue';
 
 // ─── 回合事件 ───────────────────────────────────────────────
 
@@ -86,6 +94,8 @@ export interface FollowUpDecisionResult {
 
 export interface RunAgentTurnParams {
   question: string;
+  consultationContext?: string;
+  faceToFace?: boolean;
   apiConfig: ApiConfig;
   signal: AbortSignal;
   callbacks: AgentTurnCallbacks;
@@ -119,7 +129,7 @@ export async function chooseSpreadForQuestion(
 export async function runAgentTurn(
   params: RunAgentTurnParams,
 ): Promise<AgentTurnResult> {
-  const { question, apiConfig, signal, callbacks } = params;
+  const { question, consultationContext, faceToFace, apiConfig, signal, callbacks } = params;
 
   // ── 阶段 1：选牌阵决策 ──
   const { spread, reason } = await chooseSpreadForQuestion(question, apiConfig, signal);
@@ -138,7 +148,10 @@ export async function runAgentTurn(
   }
 
   // ── 阶段 3：流式解读 ──
-  const prompt = buildInterpretationPrompt(question, spread, drawnCards);
+  const prompt = buildInterpretationPrompt(question, spread, drawnCards, {
+    consultationContext,
+    faceToFace,
+  });
 
   const result = await streamRaw(prompt, apiConfig, signal, {
     onContent: callbacks.onContent,
@@ -162,6 +175,8 @@ export interface RerunAgentInterpretationParams {
   spread: Spread;
   drawnCards: DrawnCard[];
   previousInterpretation?: string;
+  consultationContext?: string;
+  faceToFace?: boolean;
   apiConfig: ApiConfig;
   signal: AbortSignal;
   callbacks: AgentTurnCallbacks;
@@ -176,12 +191,17 @@ export async function rerunAgentInterpretation(
     spread,
     drawnCards,
     previousInterpretation,
+    consultationContext,
+    faceToFace,
     apiConfig,
     signal,
     callbacks,
   } = params;
   const prompt = appendRegenerationInstruction(
-    buildInterpretationPrompt(question, spread, drawnCards),
+    buildInterpretationPrompt(question, spread, drawnCards, {
+      consultationContext,
+      faceToFace,
+    }),
     previousInterpretation,
   );
 
@@ -251,6 +271,8 @@ export interface DecideFollowUpParams {
   drawnCards: DrawnCard[];
   previousInterpretation: string;
   followUpQuestion: string;
+  consultationContext?: string;
+  faceToFace?: boolean;
   apiConfig: ApiConfig;
   signal: AbortSignal;
 }
@@ -265,6 +287,8 @@ export async function decideFollowUp(
     drawnCards,
     previousInterpretation,
     followUpQuestion,
+    consultationContext,
+    faceToFace,
     apiConfig,
     signal,
   } = params;
@@ -275,6 +299,7 @@ export async function decideFollowUp(
     drawnCards,
     previousInterpretation,
     followUpQuestion,
+    { consultationContext, faceToFace },
   );
 
   const decideResult = await streamRaw(decidePrompt, apiConfig, signal, { maxRetries: 1 });
@@ -299,6 +324,8 @@ export interface StreamFollowUpInterpretationParams {
   followUpQuestion: string;
   decision: 'direct' | 'draw';
   additionalCards: DrawnCard[];
+  consultationContext?: string;
+  faceToFace?: boolean;
   apiConfig: ApiConfig;
   signal: AbortSignal;
   callbacks: FollowUpTurnCallbacks;
@@ -312,6 +339,8 @@ function buildFollowUpInterpretPrompt(params: {
   followUpQuestion: string;
   decision: 'direct' | 'draw';
   additionalCards: DrawnCard[];
+  consultationContext?: string;
+  faceToFace?: boolean;
 }): string {
   const {
     originalQuestion,
@@ -321,7 +350,11 @@ function buildFollowUpInterpretPrompt(params: {
     followUpQuestion,
     decision,
     additionalCards,
+    consultationContext,
+    faceToFace,
   } = params;
+
+  const dialogueOptions = { consultationContext, faceToFace };
 
   return decision === 'draw'
     ? buildFollowUpWithExtrasPrompt(
@@ -331,6 +364,7 @@ function buildFollowUpInterpretPrompt(params: {
         previousInterpretation,
         followUpQuestion,
         additionalCards,
+        dialogueOptions,
       )
     : buildFollowUpDirectPrompt(
         originalQuestion,
@@ -338,6 +372,7 @@ function buildFollowUpInterpretPrompt(params: {
         drawnCards,
         previousInterpretation,
         followUpQuestion,
+        dialogueOptions,
       );
 }
 
@@ -367,6 +402,8 @@ export interface RunFollowUpTurnParams {
   drawnCards: DrawnCard[];
   previousInterpretation: string;
   followUpQuestion: string;
+  consultationContext?: string;
+  faceToFace?: boolean;
   apiConfig: ApiConfig;
   signal: AbortSignal;
   callbacks: FollowUpTurnCallbacks;
@@ -382,6 +419,8 @@ export async function runFollowUpTurn(
     drawnCards,
     previousInterpretation,
     followUpQuestion,
+    consultationContext,
+    faceToFace,
     apiConfig,
     signal,
     callbacks,
@@ -394,6 +433,8 @@ export async function runFollowUpTurn(
     drawnCards,
     previousInterpretation,
     followUpQuestion,
+    consultationContext,
+    faceToFace,
     apiConfig,
     signal,
   });
@@ -424,6 +465,8 @@ export async function runFollowUpTurn(
     followUpQuestion,
     decision: decisionMode,
     additionalCards,
+    consultationContext,
+    faceToFace,
     apiConfig,
     signal,
     callbacks,
@@ -448,6 +491,8 @@ export interface RerunFollowUpInterpretationParams {
   decision: 'direct' | 'draw';
   additionalCards: DrawnCard[];
   previousFollowUpInterpretation?: string;
+  consultationContext?: string;
+  faceToFace?: boolean;
   apiConfig: ApiConfig;
   signal: AbortSignal;
   callbacks: FollowUpTurnCallbacks;
@@ -485,7 +530,100 @@ export async function rerunFollowUpInterpretation(
   };
 }
 
-// ─── 通用 prompt 透传调用（内部） ──────────────────────────
+// ─── 抽牌前面对面对谈编排 ───────────────────────────────────
+
+export interface OracleConsultationCallbacks {
+  /** 每次流式更新时推送已完成清洗的完整展示文本（不含隐藏指令及其半截前缀） */
+  onContent?: (displayText: string) => void;
+  /** 思考过程 chunk */
+  onThinking?: (chunk: string) => void;
+  /** 流级错误 */
+  onStreamError?: (msg: string) => void;
+  onRetry?: (attempt: number, maxRetries: number) => void;
+}
+
+export interface OracleConsultationResult extends OracleDialogueResult {
+  spread: Spread | null;
+  truncated: boolean;
+  usingFallback: boolean;
+}
+
+export interface StreamOracleConsultationParams {
+  history: ConsultationTurn[];
+  forcePropose?: boolean;
+  apiConfig: ApiConfig;
+  signal: AbortSignal;
+  callbacks?: OracleConsultationCallbacks;
+}
+
+/**
+ * 发起一轮面对面司牌对谈：流式输出去除了隐藏指令的正文，并在结束时解析状态与牌阵。
+ */
+export async function streamOracleConsultation(
+  params: StreamOracleConsultationParams,
+): Promise<OracleConsultationResult> {
+  const { history, forcePropose = false, apiConfig, signal, callbacks } = params;
+  const messages = buildOracleConsultationMessages(history, { forcePropose });
+
+  let rawStreamed = '';
+
+  const result = await streamAgentMessages(messages, apiConfig, signal, {
+    onThinking: (chunk) => {
+      rawStreamed += chunk;
+      callbacks?.onThinking?.(chunk);
+      callbacks?.onContent?.(stripOracleDirectiveForDisplay(rawStreamed));
+    },
+    onContent: (chunk) => {
+      rawStreamed += chunk;
+      callbacks?.onContent?.(stripOracleDirectiveForDisplay(rawStreamed));
+    },
+    onStreamError: callbacks?.onStreamError,
+    onRetry: callbacks?.onRetry,
+  });
+
+  if (signal.aborted) {
+    throw new LLMError({ code: 'ABORTED', message: '已取消请求', retryable: false });
+  }
+
+  const fallbackQuestion = [...history]
+    .reverse()
+    .find((turn) => turn.role === 'user')
+    ?.content.trim();
+
+  let parsed = parseOracleDialogueResponse(result.fullText, fallbackQuestion);
+
+  if (forcePropose && parsed.action !== 'propose_spread') {
+    const fallbackChoice = defaultSpreadChoice(fallbackQuestion ?? '');
+    const spreadId =
+      parsed.spreadId && getSpreadById(parsed.spreadId)
+        ? parsed.spreadId
+        : fallbackChoice.spreadId;
+    parsed = {
+      ...parsed,
+      action: 'propose_spread',
+      suggestions: [],
+      spreadId,
+      question: parsed.question || fallbackQuestion || '请为我指引当下的方向',
+      reason: parsed.reason || fallbackChoice.reason,
+    };
+  }
+
+  const spread =
+    parsed.action === 'propose_spread' && parsed.spreadId
+      ? (getSpreadById(parsed.spreadId) ?? null)
+      : null;
+
+  callbacks?.onContent?.(parsed.reply);
+
+  return {
+    ...parsed,
+    spread,
+    truncated: result.truncated,
+    usingFallback: result.usingFallback,
+  };
+}
+
+// ─── 通用 prompt / messages 透传调用（内部） ─────────────────
 
 interface StreamRawCallbacks {
   onContent?: (chunk: string) => void;
@@ -517,6 +655,21 @@ async function streamRaw(
   const { maxRetries, ...streamCallbacks } = callbacks;
   return streamInterpret(
     { agent: { prompt }, apiConfig } as unknown as Parameters<typeof streamInterpret>[0],
+    streamCallbacks,
+    { signal, maxRetries },
+  );
+}
+
+/** 以 agent 模式透传多轮 messages 数组调用 /api/interpret */
+async function streamAgentMessages(
+  messages: OracleChatMessage[],
+  apiConfig: ApiConfig,
+  signal: AbortSignal,
+  callbacks: StreamRawCallbacks & { maxRetries?: number } = {},
+): Promise<StreamResult> {
+  const { maxRetries, ...streamCallbacks } = callbacks;
+  return streamInterpret(
+    { agent: { messages }, apiConfig } as unknown as Parameters<typeof streamInterpret>[0],
     streamCallbacks,
     { signal, maxRetries },
   );

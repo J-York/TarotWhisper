@@ -35,8 +35,14 @@ interface FollowUpPayload {
   additionalCards?: DrawnCard[];
 }
 
+export interface AgentMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
 interface AgentPayload {
-  prompt: string;
+  prompt?: string;
+  messages?: AgentMessage[];
 }
 
 interface InterpretRequest {
@@ -120,12 +126,38 @@ function validateRequest(body: unknown): ValidationResult {
     return { valid: true };
   }
 
-  // agent 模式只需 agent.prompt（直接 prompt 透传）
-  if (req.agent) {
-    const agent = req.agent as Record<string, unknown>;
-    if (typeof agent.prompt !== 'string' || !agent.prompt.trim()) {
-      return { valid: false, error: 'agent.prompt 不能为空' };
+  // agent 模式支持 agent.prompt（直接透传）或 agent.messages（多轮对话消息数组）
+  if (req.agent !== undefined) {
+    if (!req.agent || typeof req.agent !== 'object') {
+      return { valid: false, error: 'agent 配置格式不正确' };
     }
+    const agent = req.agent as Record<string, unknown>;
+    const hasPrompt = typeof agent.prompt === 'string' && agent.prompt.trim().length > 0;
+    const hasMessages = Array.isArray(agent.messages) && agent.messages.length > 0;
+
+    if (!hasPrompt && !hasMessages) {
+      return { valid: false, error: 'agent.prompt 或 agent.messages 不能为空' };
+    }
+
+    if (agent.messages !== undefined) {
+      if (!Array.isArray(agent.messages) || agent.messages.length === 0) {
+        return { valid: false, error: 'agent.messages 必须是非空数组' };
+      }
+      const validRoles = new Set(['system', 'user', 'assistant']);
+      for (const entry of agent.messages) {
+        if (!entry || typeof entry !== 'object') {
+          return { valid: false, error: 'agent.messages 条目格式不正确' };
+        }
+        const msg = entry as Record<string, unknown>;
+        if (typeof msg.role !== 'string' || !validRoles.has(msg.role)) {
+          return { valid: false, error: 'agent.messages.role 必须为 system、user 或 assistant' };
+        }
+        if (typeof msg.content !== 'string' || !msg.content.trim()) {
+          return { valid: false, error: 'agent.messages.content 不能为空' };
+        }
+      }
+    }
+
     return { valid: true };
   }
 
@@ -150,7 +182,7 @@ function buildPrompt(req: InterpretRequest): string {
 
   // agent 模式：直接透传 prompt，不参与牌阵解读分发
   if (agent) {
-    return agent.prompt;
+    return agent.prompt ?? '';
   }
 
   if (daily) {
@@ -315,8 +347,10 @@ export async function POST(request: NextRequest): Promise<Response> {
     return jsonError(endpointCheck.error ?? 'API 端点不可用', 400);
   }
 
-  // 6. 构建 Prompt
-  const prompt = buildPrompt(body);
+  // 6. 构建消息列表
+  const messages: AgentMessage[] = body.agent?.messages?.length
+    ? body.agent.messages
+    : [{ role: 'user', content: buildPrompt(body) }];
 
   // 7. 构建上游请求 URL
   const endpoint = effectiveConfig.endpoint.trim();
@@ -337,7 +371,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       },
       body: JSON.stringify({
         model: effectiveConfig.model,
-        messages: [{ role: 'user', content: prompt }],
+        messages,
         ...(maxTokens !== undefined && { max_tokens: maxTokens }),
         stream: true,
       }),

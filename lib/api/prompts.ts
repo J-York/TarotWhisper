@@ -17,16 +17,68 @@ function describeDrawnCards(drawnCards: DrawnCard[]): string {
   return drawnCards.map((drawn) => describeCard(drawn)).join('\n\n');
 }
 
+export interface PromptDialogueOptions {
+  consultationContext?: string;
+  faceToFace?: boolean;
+}
+
+function buildConsultationSection(consultationContext?: string): string {
+  const trimmed = consultationContext?.trim();
+  if (!trimmed) return '';
+  return `\n\n## 抽牌前的对谈\n${trimmed}`;
+}
+
+function applyDialogueOptions(
+  prompt: string,
+  options: PromptDialogueOptions | undefined,
+  faceToFaceInstruction: string,
+): string {
+  if (!options?.consultationContext?.trim() && !options?.faceToFace) {
+    return prompt;
+  }
+
+  let updated = prompt;
+  const consultationSection = buildConsultationSection(options.consultationContext);
+  if (consultationSection) {
+    if (updated.includes('\n\n## 使用的牌阵')) {
+      updated = updated.replace('\n\n## 使用的牌阵', `${consultationSection}\n\n## 使用的牌阵`);
+    } else if (updated.includes('\n\n## 你已给出的解读')) {
+      updated = updated.replace('\n\n## 你已给出的解读', `${consultationSection}\n\n## 你已给出的解读`);
+    } else {
+      updated = `${updated}${consultationSection}`;
+    }
+  }
+
+  if (options.faceToFace) {
+    if (updated.endsWith('\n\n请开始你的解读：')) {
+      updated = `${updated.slice(0, -'\n\n请开始你的解读：'.length)}\n\n${faceToFaceInstruction}\n\n请开始你的解读：`;
+    } else {
+      updated = `${updated}\n\n${faceToFaceInstruction}`;
+    }
+  }
+
+  return updated;
+}
+
+const FACE_TO_FACE_READING_INSTRUCTION = `## 面对面解牌口吻
+- 请以「我」自称、称对方为「你」，自然呼应抽牌前对谈中的情绪与细节，像面对面促膝解牌而非机械罗列条目
+- 结尾轻声邀请对方回应或追问`;
+
+const FACE_TO_FACE_FOLLOWUP_INSTRUCTION = `## 面对面回应口吻
+- 请以「我」自称、称对方为「你」，自然呼应抽牌前对谈与前文语境，像面对面促膝继续交谈而非机械分点
+- 结尾轻声邀请对方回应或继续追问`;
+
 export function buildInterpretationPrompt(
   question: string,
   spread: Spread,
-  drawnCards: DrawnCard[]
+  drawnCards: DrawnCard[],
+  options?: PromptDialogueOptions
 ): string {
   const builder = spreadPromptBuilders[spread.id];
-  if (builder) {
-    return builder(question, spread, drawnCards);
-  }
-  return buildGenericInterpretationPrompt(question, spread, drawnCards);
+  const basePrompt = builder
+    ? builder(question, spread, drawnCards)
+    : buildGenericInterpretationPrompt(question, spread, drawnCards);
+  return applyDialogueOptions(basePrompt, options, FACE_TO_FACE_READING_INSTRUCTION);
 }
 
 // ── 通用解读 prompt（兜底） ──────────────────────────────────
@@ -277,15 +329,21 @@ export function buildFollowUpDecidePrompt(
   spread: Spread,
   drawnCards: DrawnCard[],
   previousInterpretation: string,
-  followUpQuestion: string
+  followUpQuestion: string,
+  options?: PromptDialogueOptions
 ): string {
+  const consultationSection = buildConsultationSection(options?.consultationContext);
+  const reasonGuide = options?.faceToFace
+    ? '不超过 40 字、像司牌者当面开口对问卜者说话的自然短句'
+    : '不超过 40 字的简短理由';
+
   return `你正在协助一次塔罗占卜的追问，需要决定如何回应。
 
 ## 原占卜
 - 原问题：${originalQuestion}
 - 牌阵：${spread.nameCn}（${spread.name}）— ${spread.description}
 - 抽到的牌：
-${describeDrawnCards(drawnCards)}
+${describeDrawnCards(drawnCards)}${consultationSection}
 
 ## 你已给出的解读
 ${previousInterpretation}
@@ -298,9 +356,9 @@ ${followUpQuestion}
 - 如果需要补抽 1–3 张牌作为针对此追问的补充指引 → 决策 "draw"，drawCount 为需要的张数
 
 仅输出一个 JSON 对象，禁止任何其他内容（不要 Markdown 代码块、不要解释、不要前后多余文字）：
-{"decision":"direct","drawCount":0,"reason":"<不超过 40 字的简短理由>"}
+{"decision":"direct","drawCount":0,"reason":"<${reasonGuide}>"}
 或
-{"decision":"draw","drawCount":1,"reason":"<不超过 40 字的简短理由>"}`;
+{"decision":"draw","drawCount":1,"reason":"<${reasonGuide}>"}`;
 }
 
 /**
@@ -311,9 +369,10 @@ export function buildFollowUpDirectPrompt(
   spread: Spread,
   drawnCards: DrawnCard[],
   previousInterpretation: string,
-  followUpQuestion: string
+  followUpQuestion: string,
+  options?: PromptDialogueOptions
 ): string {
-  return `你正在继续一次塔罗占卜，回应问卜者的追问。
+  const basePrompt = `你正在继续一次塔罗占卜，回应问卜者的追问。
 
 ## 原占卜上下文
 - 原问题：${originalQuestion}
@@ -333,6 +392,8 @@ ${followUpQuestion}
 3. 用 2–5 段话给出有深度的回应，避免空泛
 4. 语气温和、诚实
 5. 使用中文，可适当使用神秘学术语`;
+
+  return applyDialogueOptions(basePrompt, options, FACE_TO_FACE_FOLLOWUP_INSTRUCTION);
 }
 
 /**
@@ -344,13 +405,14 @@ export function buildFollowUpWithExtrasPrompt(
   drawnCards: DrawnCard[],
   previousInterpretation: string,
   followUpQuestion: string,
-  additionalCards: DrawnCard[]
+  additionalCards: DrawnCard[],
+  options?: PromptDialogueOptions
 ): string {
   const extrasDescription = additionalCards
     .map((drawn) => describeCard(drawn))
     .join('\n\n');
 
-  return `你正在继续一次塔罗占卜，回应问卜者的追问。
+  const basePrompt = `你正在继续一次塔罗占卜，回应问卜者的追问。
 
 ## 原占卜上下文
 - 原问题：${originalQuestion}
@@ -374,6 +436,8 @@ ${extrasDescription}
 4. 用 3–6 段话
 5. 语气温和、诚实
 6. 使用中文`;
+
+  return applyDialogueOptions(basePrompt, options, FACE_TO_FACE_FOLLOWUP_INSTRUCTION);
 }
 
 export function buildSimplePrompt(
