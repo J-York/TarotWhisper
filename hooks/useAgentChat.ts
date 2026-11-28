@@ -25,7 +25,9 @@ import {
   rerunAgentInterpretation,
   rerunFollowUpInterpretation,
   streamFollowUpInterpretation,
+  streamOracleConsultation,
 } from '@/lib/agent/agentTurn';
+import type { ConsultationTurn } from '@/lib/agent/oracleDialogue';
 import { LLMError, classifyError } from '@/lib/api/errors';
 import type { RetryState } from '@/lib/api/stream-client';
 import { genId } from '@/lib/id';
@@ -41,8 +43,8 @@ export type AgentMessageStatus = 'ritual' | TurnStatus;
 /** 选牌方式：oracle = 神谕选阵后用户抽牌（可替我抽）；self = 用户亲手选阵、洗牌、翻牌 */
 export type DrawMode = 'oracle' | 'self';
 
-/** 亲手抽牌的步骤 */
-export type RitualStage = 'spread' | 'shuffle' | 'reveal';
+/** 抽牌仪式的步骤 */
+export type RitualStage = 'spread' | 'proposal' | 'shuffle' | 'reveal';
 
 /** 追问补牌的步骤 */
 export type FollowUpRitualStage = 'shuffle' | 'reveal';
@@ -55,6 +57,18 @@ export interface UserMessage {
   id: string;
   role: 'user';
   content: string;
+}
+
+/** 司牌者面对面对谈消息（抽牌前梳理问题与建议） */
+export interface ReaderMessage {
+  id: string;
+  role: 'reader';
+  content: string;
+  status: TurnStatus;
+  suggestions: string[];
+  error: string | null;
+  notice: string | null;
+  retry: RetryState | null;
 }
 
 /** 首轮 Agent 回合消息（含牌阵与牌面） */
@@ -72,6 +86,10 @@ export interface AgentMessage {
   /** 选定的牌阵与理由 */
   spread: Spread | null;
   spreadReason: string;
+  /** 对谈提炼后的占卜问题 */
+  resolvedQuestion?: string;
+  /** 抽牌前面对面对谈上下文摘要 */
+  consultationContext?: string;
   /** 抽到的牌 */
   drawnCards: DrawnCard[];
   /** 非致命提示（如输出被截断） */
@@ -104,12 +122,25 @@ export interface FollowUpMessage {
   retry: RetryState | null;
 }
 
-export type ChatMessage = UserMessage | AgentMessage;
+export type ChatMessage = UserMessage | ReaderMessage | AgentMessage;
 
 // ─── 工厂 ───────────────────────────────────────────────────
 
 function makeUserMessage(content: string): UserMessage {
   return { id: genId(), role: 'user', content };
+}
+
+function makeReaderMessage(): ReaderMessage {
+  return {
+    id: genId(),
+    role: 'reader',
+    content: '',
+    status: 'running',
+    suggestions: [],
+    error: null,
+    notice: null,
+    retry: null,
+  };
 }
 
 function makeAgentMessage(mode: DrawMode = 'oracle'): AgentMessage {
@@ -243,6 +274,68 @@ function collectExcludedCardIds(agent: AgentMessage, excludeFollowUpId?: string)
   return ids;
 }
 
+const THINK_BLOCK_REGEX = /<(think|thinking)>[\s\S]*?<\/\1>/gi;
+
+/** 判断一条消息是否为尚未抽牌的推荐牌阵提案 */
+function isUndrawnProposal(message: ChatMessage | undefined): message is AgentMessage {
+  return Boolean(
+    message &&
+      message.role === 'agent' &&
+      message.status === 'ritual' &&
+      message.ritualStage === 'proposal',
+  );
+}
+
+/** 收集最近一次 Agent 回合边界之后（且在 upToIndex 之前）的用户与已完成司牌者对话轮次 */
+export function collectConsultationHistory(
+  messages: ChatMessage[],
+  upToIndex?: number,
+): ConsultationTurn[] {
+  const end =
+    upToIndex === undefined
+      ? messages.length
+      : Math.min(Math.max(0, upToIndex), messages.length);
+
+  let start = 0;
+  for (let i = end - 1; i >= 0; i--) {
+    if (messages[i].role === 'agent') {
+      start = i + 1;
+      break;
+    }
+  }
+
+  const history: ConsultationTurn[] = [];
+  for (let i = start; i < end; i++) {
+    const message = messages[i];
+    if (message.role === 'user') {
+      if (message.content.trim()) {
+        history.push({ role: 'user', content: message.content });
+      }
+    } else if (message.role === 'reader' && message.status === 'done') {
+      if (message.content.trim()) {
+        history.push({ role: 'reader', content: message.content });
+      }
+    }
+  }
+  return history;
+}
+
+/** 将抽牌前面对面对谈整理成供解牌与追问提示词复用的文本上下文 */
+export function formatConsultationContext(history: ConsultationTurn[]): string {
+  return history
+    .map((turn) => {
+      const content =
+        turn.role === 'reader'
+          ? turn.content.replace(THINK_BLOCK_REGEX, '').trim()
+          : turn.content.trim();
+      if (!content) return '';
+      const speaker = turn.role === 'user' ? '问卜者' : '司牌者';
+      return `${speaker}：${content}`;
+    })
+    .filter(Boolean)
+    .join('\n');
+}
+
 // ─── Hook ───────────────────────────────────────────────────
 
 export function useAgentChat() {
@@ -288,6 +381,26 @@ export function useAgentChat() {
   }, [cancel]);
 
   // ── 局部更新工具 ───────────────────────────────────────
+
+  const patchReader = useCallback(
+    (
+      readerId: string,
+      patch: Partial<ReaderMessage> | ((prev: ReaderMessage) => Partial<ReaderMessage>),
+    ) => {
+      commit((prev) => {
+        let changed = false;
+        const next = prev.map((message) => {
+          if (message.role !== 'reader' || message.id !== readerId) return message;
+          changed = true;
+          const p = typeof patch === 'function' ? patch(message) : patch;
+          return { ...message, ...p };
+        });
+
+        return changed ? next : prev;
+      });
+    },
+    [commit],
+  );
 
   const patchAgent = useCallback(
     (
@@ -346,6 +459,12 @@ export function useAgentChat() {
     const agentIndex = current.findIndex(
       (message) => message.role === 'agent' && message.id === agentId,
     );
+    if (agentIndex === -1) return '';
+
+    const target = current[agentIndex];
+    if (target.role === 'agent' && target.resolvedQuestion?.trim()) {
+      return target.resolvedQuestion.trim();
+    }
 
     for (let i = agentIndex - 1; i >= 0; i--) {
       const message = current[i];
@@ -443,11 +562,14 @@ export function useAgentChat() {
       const controller = createController();
 
       try {
+        const target = findAgentMessage(agentId);
         const result = await rerunAgentInterpretation({
           question,
           spread,
           drawnCards,
           previousInterpretation: options?.previousInterpretation,
+          consultationContext: target?.consultationContext,
+          faceToFace: target?.mode === 'oracle',
           apiConfig,
           signal: controller.signal,
           callbacks: {
@@ -521,6 +643,8 @@ export function useAgentChat() {
       const additionalCards =
         options?.extraInitialPatch?.additionalCards ?? followUp.additionalCards;
       const previousFollowUpInterpretation = followUp.interpretation;
+      const consultationContext = agent.consultationContext;
+      const faceToFace = agent.mode === 'oracle';
 
       patchFollowUp(followUpId, {
         status: 'running',
@@ -563,6 +687,8 @@ export function useAgentChat() {
               decision,
               additionalCards,
               previousFollowUpInterpretation,
+              consultationContext,
+              faceToFace,
               apiConfig,
               signal: controller.signal,
               callbacks: streamCallbacks,
@@ -575,6 +701,8 @@ export function useAgentChat() {
               followUpQuestion: followUp.question,
               decision,
               additionalCards,
+              consultationContext,
+              faceToFace,
               apiConfig,
               signal: controller.signal,
               callbacks: streamCallbacks,
@@ -613,6 +741,9 @@ export function useAgentChat() {
       const originalQuestion = findOriginalQuestion(agentId);
       if (!agent || !agent.spread || !agent.content || !originalQuestion) return;
 
+      const consultationContext = agent.consultationContext;
+      const faceToFace = agent.mode === 'oracle';
+
       setIsRunning(true);
       const controller = createController();
 
@@ -623,6 +754,8 @@ export function useAgentChat() {
           drawnCards: agent.drawnCards,
           previousInterpretation: agent.content,
           followUpQuestion,
+          consultationContext,
+          faceToFace,
           apiConfig,
           signal: controller.signal,
         });
@@ -647,6 +780,8 @@ export function useAgentChat() {
           followUpQuestion,
           decision,
           additionalCards: [],
+          consultationContext,
+          faceToFace,
           apiConfig,
           signal: controller.signal,
           callbacks: {
@@ -685,6 +820,177 @@ export function useAgentChat() {
       }
     },
     [createController, findOriginalQuestion, patchFollowUp, persistFollowUpsForAgent],
+  );
+
+  const runConsultationTurn = useCallback(
+    async (
+      readerId: string,
+      history: ConsultationTurn[],
+      fallbackQuestion: string,
+      apiConfig: ApiConfig,
+      forcePropose = false,
+    ): Promise<void> => {
+      setIsRunning(true);
+      const controller = createController();
+
+      try {
+        const result = await streamOracleConsultation({
+          history,
+          forcePropose,
+          apiConfig,
+          signal: controller.signal,
+          callbacks: {
+            onContent: (displayText) => patchReader(readerId, { content: displayText }),
+            onStreamError: (msg) =>
+              patchReader(readerId, (prev) => ({ error: prev.error ?? msg })),
+            onRetry: (attempt, max) => patchReader(readerId, { retry: { attempt, max } }),
+          },
+        });
+
+        patchReader(readerId, {
+          status: 'done',
+          content: result.reply,
+          suggestions: result.action === 'clarify' ? result.suggestions : [],
+          notice: result.truncated ? '回复因输出长度限制被截断。' : null,
+        });
+
+        if (result.action === 'propose_spread' && result.spread) {
+          const proposalAgent: AgentMessage = {
+            ...makeAgentMessage('oracle'),
+            status: 'ritual',
+            ritualStage: 'proposal',
+            spread: result.spread,
+            spreadReason: result.reason ?? '',
+            resolvedQuestion: result.question || fallbackQuestion,
+            consultationContext: formatConsultationContext([
+              ...history,
+              { role: 'reader', content: result.reply },
+            ]),
+          };
+
+          commit((prev) => {
+            const readerIndex = prev.findIndex(
+              (message) => message.role === 'reader' && message.id === readerId,
+            );
+            if (readerIndex === -1) return prev;
+            if (prev.slice(readerIndex + 1).some((message) => message.role === 'agent')) {
+              return prev;
+            }
+            return [
+              ...prev.slice(0, readerIndex + 1),
+              proposalAgent,
+              ...prev.slice(readerIndex + 1),
+            ];
+          });
+        }
+      } catch (err) {
+        if (err instanceof LLMError && err.info.code === 'ABORTED') {
+          patchReader(readerId, { status: 'error', error: '已停止生成' });
+          return;
+        }
+        patchReader(readerId, { status: 'error', error: getErrorMessage(err) });
+      } finally {
+        patchReader(readerId, { retry: null });
+        setIsRunning(false);
+        if (activeAbortRef.current === controller) {
+          activeAbortRef.current = null;
+        }
+      }
+    },
+    [commit, createController, patchReader],
+  );
+
+  // ── 面对面司牌对谈（多轮梳理后再提案牌阵） ──────────────
+
+  const sendConsultation = useCallback(
+    async (text: string, apiConfig: ApiConfig): Promise<void> => {
+      const trimmed = text.trim();
+      if (!trimmed || isRunning) return;
+
+      const userMsg = makeUserMessage(trimmed);
+      const readerMsg = makeReaderMessage();
+
+      const lastMsg = snapshot.messages[snapshot.messages.length - 1];
+      const baseMessages = isUndrawnProposal(lastMsg)
+        ? snapshot.messages.slice(0, -1)
+        : snapshot.messages;
+      const history: ConsultationTurn[] = [
+        ...collectConsultationHistory(baseMessages),
+        { role: 'user', content: trimmed },
+      ];
+
+      commit((prev) => {
+        const last = prev[prev.length - 1];
+        const cleaned = isUndrawnProposal(last) ? prev.slice(0, -1) : prev;
+        return [...cleaned, userMsg, readerMsg];
+      });
+
+      await runConsultationTurn(readerMsg.id, history, trimmed, apiConfig, false);
+    },
+    [isRunning, commit, runConsultationTurn],
+  );
+
+  const requestSpreadProposal = useCallback(
+    async (apiConfig: ApiConfig): Promise<void> => {
+      if (isRunning) return;
+
+      const lastMsg = snapshot.messages[snapshot.messages.length - 1];
+      const baseMessages = isUndrawnProposal(lastMsg)
+        ? snapshot.messages.slice(0, -1)
+        : snapshot.messages;
+      const history = collectConsultationHistory(baseMessages);
+      if (history.length === 0) return;
+
+      const readerMsg = makeReaderMessage();
+      commit((prev) => {
+        const last = prev[prev.length - 1];
+        const cleaned = isUndrawnProposal(last) ? prev.slice(0, -1) : prev;
+        return [...cleaned, readerMsg];
+      });
+
+      const fallbackQuestion =
+        [...history].reverse().find((turn) => turn.role === 'user')?.content.trim() ?? '';
+
+      await runConsultationTurn(readerMsg.id, history, fallbackQuestion, apiConfig, true);
+    },
+    [isRunning, commit, runConsultationTurn],
+  );
+
+  const retryReaderMessage = useCallback(
+    async (readerId: string, apiConfig: ApiConfig): Promise<void> => {
+      if (isRunning) return;
+
+      const current = snapshot.messages;
+      const readerIndex = current.findIndex(
+        (message) => message.role === 'reader' && message.id === readerId,
+      );
+      if (readerIndex === -1) return;
+
+      const history = collectConsultationHistory(current, readerIndex);
+      if (history.length === 0) return;
+
+      patchReader(readerId, {
+        status: 'running',
+        content: '',
+        suggestions: [],
+        error: null,
+        notice: null,
+        retry: null,
+      });
+
+      const fallbackQuestion =
+        [...history].reverse().find((turn) => turn.role === 'user')?.content.trim() ?? '';
+      const forcePropose = history[history.length - 1]?.role === 'reader';
+
+      await runConsultationTurn(
+        readerId,
+        history,
+        fallbackQuestion,
+        apiConfig,
+        forcePropose,
+      );
+    },
+    [isRunning, patchReader, runConsultationTurn],
   );
 
   // ── 发起首轮提问（神谕选阵后交由用户抽牌） ──────────────
@@ -865,6 +1171,29 @@ export function useAgentChat() {
     [isRunning, commit],
   );
 
+  const acceptSpreadProposal = useCallback(
+    (agentId: string): void => {
+      patchAgent(agentId, (prev) =>
+        prev.status === 'ritual' && prev.ritualStage === 'proposal'
+          ? { ritualStage: 'shuffle' }
+          : {},
+      );
+    },
+    [patchAgent],
+  );
+
+  const changeProposedSpread = useCallback(
+    (agentId: string): void => {
+      patchAgent(agentId, (prev) =>
+        prev.status === 'ritual' &&
+        (prev.ritualStage === 'proposal' || prev.ritualStage === 'shuffle')
+          ? { ritualStage: 'spread' }
+          : {},
+      );
+    },
+    [patchAgent],
+  );
+
   const chooseRitualSpread = useCallback(
     (agentId: string, spread: Spread): void => {
       patchAgent(agentId, (prev) =>
@@ -996,13 +1325,16 @@ export function useAgentChat() {
     [isRunning, findOriginalQuestion, runSpreadChoiceStep],
   );
 
-  /** 放弃这次亲手抽牌，连同它的问题一起移除 */
+  /** 放弃这次抽牌；对谈模式保留用户与司牌者的对话，仅移除抽牌卡片 */
   const discardRitual = useCallback(
     (agentId: string): void => {
       commit((prev) => {
         const index = prev.findIndex((m) => m.role === 'agent' && m.id === agentId);
         const target = prev[index];
         if (!target || target.role !== 'agent' || target.status !== 'ritual') return prev;
+        if (target.mode === 'oracle' && prev[index - 1]?.role === 'reader') {
+          return [...prev.slice(0, index), ...prev.slice(index + 1)];
+        }
         const start = prev[index - 1]?.role === 'user' ? index - 1 : index;
         return [...prev.slice(0, start), ...prev.slice(index + 1)];
       });
@@ -1139,6 +1471,11 @@ export function useAgentChat() {
     messages,
     isHydrated,
     isRunning,
+    sendConsultation,
+    requestSpreadProposal,
+    retryReaderMessage,
+    acceptSpreadProposal,
+    changeProposedSpread,
     sendQuestion,
     askFollowUp,
     regenerateAgentMessage,

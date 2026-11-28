@@ -2,7 +2,12 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { saveChat, loadChat, clearChat } from '@/lib/agentChatStorage';
 import { drawCardsForSpread, drawSupplementaryCards } from '@/lib/tarot/draw';
 import { getSpreadById } from '@/lib/tarot/spreads';
-import type { ChatMessage, AgentMessage, FollowUpMessage } from '@/hooks/useAgentChat';
+import type {
+  ChatMessage,
+  AgentMessage,
+  FollowUpMessage,
+  ReaderMessage,
+} from '@/hooks/useAgentChat';
 
 const STORAGE_KEY = 'mystic-tarot-chat-v1';
 
@@ -18,6 +23,20 @@ function makeFollowUp(overrides: Partial<FollowUpMessage> = {}): FollowUpMessage
     reason: '',
     additionalCards: [],
     interpretation: '追问回复',
+    error: null,
+    notice: null,
+    retry: null,
+    ...overrides,
+  };
+}
+
+function makeReader(overrides: Partial<ReaderMessage> = {}): ReaderMessage {
+  return {
+    id: 'r1',
+    role: 'reader',
+    content: '先说说此刻最让你牵挂的是哪件事？',
+    status: 'done',
+    suggestions: ['工作方向', '感情困惑'],
     error: null,
     notice: null,
     retry: null,
@@ -321,5 +340,114 @@ describe('对话持久化', () => {
     saveChat([makeAgent()]);
     clearChat();
     expect(loadChat()).toEqual([]);
+  });
+
+  it('司牌者消息保存后完整恢复，且清除瞬时重试状态', () => {
+    saveChat([
+      { id: 'u1', role: 'user', content: '最近很迷茫' },
+      makeReader({
+        notice: '回复因输出长度限制被截断。',
+        retry: { attempt: 2, max: 3 },
+      }),
+    ]);
+
+    const restored = loadChat();
+    expect(restored).toHaveLength(2);
+    expect(restored[1]).toMatchObject({
+      id: 'r1',
+      role: 'reader',
+      status: 'done',
+      content: '先说说此刻最让你牵挂的是哪件事？',
+      suggestions: ['工作方向', '感情困惑'],
+      notice: '回复因输出长度限制被截断。',
+      retry: null,
+    });
+  });
+
+  it('司牌者进行中且无正文的消息恢复为中断错误态', () => {
+    saveChat([
+      makeReader({
+        status: 'running',
+        content: '',
+        suggestions: [],
+        retry: { attempt: 1, max: 2 },
+      }),
+    ]);
+
+    const [restored] = loadChat();
+    expect(restored.role).toBe('reader');
+    if (restored.role !== 'reader') throw new Error('expected reader message');
+    expect(restored.status).toBe('error');
+    expect(restored.error).toContain('中断');
+    expect(restored.retry).toBeNull();
+  });
+
+  it('司牌者进行中但已有部分正文时保留正文且不报错，并规范化 suggestions', () => {
+    const rawReader: Record<string, unknown> = {
+      ...makeReader({ status: 'running', content: '我听见你心里的犹豫了' }),
+      suggestions: ['继续聊聊', 123, null, '换个话题'],
+    };
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify([rawReader]));
+
+    const [restored] = loadChat();
+    if (restored.role !== 'reader') throw new Error('expected reader message');
+    expect(restored.status).toBe('error');
+    expect(restored.content).toBe('我听见你心里的犹豫了');
+    expect(restored.error).toBeNull();
+    expect(restored.suggestions).toEqual(['继续聊聊', '换个话题']);
+  });
+
+  it('缺省或非法的司牌者 suggestions 规范化为空数组', () => {
+    const rawReader: Record<string, unknown> = {
+      ...makeReader(),
+      suggestions: 'not-an-array',
+    };
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify([rawReader]));
+
+    const [restored] = loadChat();
+    if (restored.role !== 'reader') throw new Error('expected reader message');
+    expect(restored.suggestions).toEqual([]);
+  });
+
+  it('司牌者牌阵提案阶段（ritualStage: proposal）刷新后完整恢复', () => {
+    const spread = getSpreadById('three-card')!;
+    saveChat([
+      makeAgent({
+        mode: 'oracle',
+        status: 'ritual',
+        ritualStage: 'proposal',
+        spread,
+        spreadReason: '三张牌阵能看清这段选择的脉络',
+        resolvedQuestion: '我该不该换一份新工作？',
+        consultationContext: '问卜者：我最近想换工作\n司牌者：你最在意的是成长还是稳定？',
+        content: '',
+        drawnCards: [],
+      }),
+    ]);
+
+    const [restored] = loadChat();
+    if (restored.role !== 'agent') throw new Error('expected agent message');
+    expect(restored.status).toBe('ritual');
+    expect(restored.ritualStage).toBe('proposal');
+    expect(restored.spread?.id).toBe('three-card');
+    expect(restored.resolvedQuestion).toBe('我该不该换一份新工作？');
+    expect(restored.consultationContext).toContain('问卜者：我最近想换工作');
+  });
+
+  it('缺少牌阵的 proposal 状态安全回退到 spread 选阵阶段', () => {
+    saveChat([
+      makeAgent({
+        mode: 'oracle',
+        status: 'ritual',
+        ritualStage: 'proposal',
+        spread: null,
+        drawnCards: [],
+        content: '',
+      }),
+    ]);
+
+    const [restored] = loadChat();
+    if (restored.role !== 'agent') throw new Error('expected agent message');
+    expect(restored.ritualStage).toBe('spread');
   });
 });

@@ -14,6 +14,7 @@ import type {
   ChatMessage,
   FollowUpMessage,
   FollowUpRitualStage,
+  ReaderMessage,
   RitualStage,
 } from '@/hooks/useAgentChat';
 
@@ -29,6 +30,12 @@ const INTERRUPTED_HINT = '上次生成被中断（页面已关闭或刷新），
 function toStored(messages: ChatMessage[]): ChatMessage[] {
   return messages.slice(-MAX_MESSAGES).map((msg) => {
     if (msg.role === 'user') return msg;
+    if (msg.role === 'reader') {
+      return {
+        ...msg,
+        retry: null,
+      };
+    }
     return {
       ...msg,
       retry: null,
@@ -41,6 +48,7 @@ function toStored(messages: ChatMessage[]): ChatMessage[] {
 function restoreRitualStage(msg: AgentMessage): RitualStage {
   if (!msg.spread) return 'spread';
   if (msg.drawnCards.length > 0) return 'reveal';
+  if (msg.ritualStage === 'proposal') return 'proposal';
   return msg.ritualStage === 'spread' ? 'spread' : 'shuffle';
 }
 
@@ -108,10 +116,37 @@ function withDefaults(msg: AgentMessage): AgentMessage {
   };
 }
 
+function normalizeReaderMessage(raw: ReaderMessage): ReaderMessage {
+  const suggestions = Array.isArray(raw.suggestions)
+    ? raw.suggestions.filter((item): item is string => typeof item === 'string')
+    : [];
+  const notice = typeof raw.notice === 'string' ? raw.notice : null;
+
+  if (raw.status === 'running') {
+    return {
+      ...raw,
+      status: 'error',
+      suggestions,
+      error: raw.content ? null : INTERRUPTED_HINT,
+      notice,
+      retry: null,
+    };
+  }
+
+  return {
+    ...raw,
+    suggestions,
+    error: typeof raw.error === 'string' ? raw.error : null,
+    notice,
+    retry: null,
+  };
+}
+
 /** 恢复时把进行中的状态改为中断态 */
 function fromStored(messages: ChatMessage[]): ChatMessage[] {
   return messages.map((raw) => {
     if (raw.role === 'user') return raw;
+    if (raw.role === 'reader') return normalizeReaderMessage(raw);
     const msg = withDefaults(raw);
 
     // 首轮消息：生成中被打断且正文为空，说明还没产出内容
@@ -134,6 +169,9 @@ function isMessageLike(value: unknown): value is ChatMessage {
   const msg = value as Record<string, unknown>;
   if (typeof msg.id !== 'string' || typeof msg.content !== 'string') return false;
   if (msg.role === 'user') return true;
+  if (msg.role === 'reader') {
+    return msg.status === 'running' || msg.status === 'done' || msg.status === 'error';
+  }
   if (msg.role !== 'agent') return false;
   return Array.isArray(msg.followUps) && Array.isArray(msg.drawnCards);
 }
