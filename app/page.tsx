@@ -6,9 +6,17 @@ import Link from 'next/link';
 import { CardPlate } from '@/components/CardPlate';
 import { Composer, type ComposerIntent } from '@/components/Composer';
 import { OracleLetter, type OracleLetterActions } from '@/components/OracleLetter';
+import { ReaderDialogue } from '@/components/ReaderDialogue';
+import { ReaderPresence, type ReaderMood } from '@/components/ReaderPresence';
 import { useSettingsDialog } from '@/components/AppShell';
-import { useAgentChat, type AgentMessage, type DrawMode } from '@/hooks/useAgentChat';
+import {
+  useAgentChat,
+  type AgentMessage,
+  type DrawMode,
+  type ReaderMessage,
+} from '@/hooks/useAgentChat';
 import { useApiConfig } from '@/hooks/useApiConfig';
+import { getReaderOpening, ORACLE_STARTERS } from '@/lib/agent/oracleDialogue';
 import { formatMonthDay, weekdayName } from '@/lib/dates';
 import { formatLunarDate } from '@/lib/lunar';
 import { getReadings } from '@/lib/readingStorage';
@@ -32,6 +40,8 @@ export default function OraclePage(): ReactElement {
   const [mode, setMode] = useState<DrawMode>('oracle');
   const [focusSignal, setFocusSignal] = useState(0);
   const [today, setToday] = useState<Date | null>(null);
+  const [autoShuffleId, setAutoShuffleId] = useState<string | null>(null);
+  const [forceNewTopic, setForceNewTopic] = useState(false);
 
   useEffect(() => {
     // 日期只在客户端取，避免服务端与浏览器跨零点时渲染不一致
@@ -43,44 +53,74 @@ export default function OraclePage(): ReactElement {
     }
   }, []);
 
+  const lastMsg = messages.at(-1);
   const lastAgent = useMemo(
     () => messages.findLast((m): m is AgentMessage => m.role === 'agent'),
+    [messages],
+  );
+  const lastReader = useMemo(
+    () => messages.findLast((m): m is ReaderMessage => m.role === 'reader'),
     [messages],
   );
 
   // 离开页面再回来时，上一个实例发起的流仍在后台写入；此时不能再发起新的回合
   const isBusy =
     isRunning ||
+    lastReader?.status === 'running' ||
     lastAgent?.status === 'running' ||
     Boolean(lastAgent?.followUps.some((fu) => fu.status === 'running'));
 
-  const hasPendingRitual =
-    lastAgent?.status === 'ritual' ||
+  const hasActiveDrawRitual =
+    (lastAgent?.status === 'ritual' && lastAgent.ritualStage !== 'proposal') ||
     Boolean(lastAgent?.followUps.some((fu) => fu.status === 'ritual'));
 
-  const intent: ComposerIntent = hasPendingRitual
+  const intent: ComposerIntent = hasActiveDrawRitual
     ? 'blocked'
-    : lastAgent?.status === 'done' && lastAgent.spread && lastAgent.content
-      ? 'follow-up'
-      : 'new';
+    : lastMsg?.role === 'agent' &&
+        lastMsg.status === 'ritual' &&
+        lastMsg.ritualStage === 'proposal'
+      ? 'proposal'
+      : lastMsg?.role === 'reader'
+        ? 'consult'
+        : lastAgent?.status === 'done' &&
+            lastAgent.spread &&
+            lastAgent.content &&
+            !forceNewTopic
+          ? 'follow-up'
+          : 'new';
 
   // 亲手抽牌前几步不需要 API，解读时再提示配置
-  const needsApi = intent === 'follow-up' || mode === 'oracle';
+  const needsApi =
+    intent === 'follow-up' ||
+    intent === 'consult' ||
+    intent === 'proposal' ||
+    mode === 'oracle';
   const canSubmit =
     draft.trim().length > 0 && !isBusy && intent !== 'blocked' && (!needsApi || canUseApi);
 
   const handleSubmit = (): void => {
     const text = draft.trim();
     if (!canSubmit) return;
-    if (intent === 'follow-up') chat.askFollowUp(text, config);
+    setForceNewTopic(false);
+    setAutoShuffleId(null);
+    if (intent === 'follow-up') void chat.askFollowUp(text, config);
+    else if (intent === 'consult' || intent === 'proposal') void chat.sendConsultation(text, config);
     else if (mode === 'self') chat.startRitual(text);
-    else chat.sendQuestion(text, config);
+    else void chat.sendConsultation(text, config);
     setDraft('');
   };
 
   const actions: OracleLetterActions = {
     regenerate: (agentId) => chat.regenerateAgentMessage(agentId, config),
     regenerateFollowUp: (agentId, followUpId) => chat.regenerateFollowUp(agentId, followUpId, config),
+    acceptProposal: (agentId) => {
+      setAutoShuffleId(agentId);
+      chat.acceptSpreadProposal(agentId);
+    },
+    changeSpread: (agentId) => {
+      setAutoShuffleId((prev) => (prev === agentId ? null : prev));
+      chat.changeProposedSpread(agentId);
+    },
     chooseSpread: chat.chooseRitualSpread,
     backToSpreadChoice: chat.backToSpreadChoice,
     completeDraw: (agentId, cards) =>
@@ -100,22 +140,86 @@ export default function OraclePage(): ReactElement {
     openSettings,
   };
 
-  // 新问题或新追问出现时，把它滚到视口上方，接下来的回信顺着往下读
   const lastUserId = messages.findLast((m) => m.role === 'user')?.id;
-  const lastFollowUpId = lastAgent?.followUps.at(-1)?.id;
+  const scrollTarget = useMemo(() => {
+    if (!lastMsg) return undefined;
+    if (lastMsg.role === 'user') return `q-${lastMsg.id}`;
+    if (lastMsg.role === 'reader') return `r-${lastMsg.id}`;
+    const latestFollowUp = lastMsg.followUps.at(-1);
+    if (latestFollowUp) return `fu-${latestFollowUp.id}`;
+    if (
+      (lastMsg.status === 'ritual' && lastMsg.ritualStage === 'proposal') ||
+      Boolean(lastMsg.consultationContext)
+    ) {
+      return `a-${lastMsg.id}`;
+    }
+    return lastUserId ? `q-${lastUserId}` : `a-${lastMsg.id}`;
+  }, [lastMsg, lastUserId]);
+
   const scrolledTo = useRef<string | undefined>(undefined);
   useEffect(() => {
-    const target = lastFollowUpId ? `fu-${lastFollowUpId}` : lastUserId ? `q-${lastUserId}` : undefined;
-    if (!target) return;
+    if (!scrollTarget) return;
     // 首次载入历史对话时不滚动，只记下位置
     if (scrolledTo.current === undefined) {
-      scrolledTo.current = target;
+      scrolledTo.current = scrollTarget;
       return;
     }
-    if (scrolledTo.current === target) return;
-    scrolledTo.current = target;
-    document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [lastUserId, lastFollowUpId]);
+    if (scrolledTo.current === scrollTarget) return;
+    scrolledTo.current = scrollTarget;
+    document.getElementById(scrollTarget)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [scrollTarget]);
+
+  const { mood: readerMood, statusText: readerStatusText } = useMemo((): {
+    mood: ReaderMood;
+    statusText?: string;
+  } => {
+    if (
+      lastReader?.status === 'running' ||
+      (lastAgent?.status === 'running' && !lastAgent.spread)
+    ) {
+      return {
+        mood: 'listening',
+        statusText: lastAgent?.status === 'running' && !lastAgent.spread ? '正在择定牌阵' : '正在倾听',
+      };
+    }
+    if (lastAgent?.status === 'ritual' && lastAgent.ritualStage === 'proposal') {
+      return {
+        mood: 'proposing',
+        statusText: lastAgent.spread
+          ? `已为你备好「${lastAgent.spread.nameCn}」`
+          : '为你择定牌阵',
+      };
+    }
+    if (hasActiveDrawRitual) {
+      const stage = lastAgent?.status === 'ritual' ? lastAgent.ritualStage : null;
+      const statusText =
+        stage === 'spread'
+          ? '静候你选牌阵'
+          : stage === 'shuffle'
+            ? '静候你洗牌抽牌'
+            : stage === 'reveal'
+              ? '静候你翻牌'
+              : '静候你抽补充牌';
+      return { mood: 'ritual', statusText };
+    }
+    if (
+      lastAgent?.status === 'running' ||
+      Boolean(lastAgent?.followUps.some((fu) => fu.status === 'running'))
+    ) {
+      return { mood: 'reading', statusText: '正在细读牌面' };
+    }
+    return {
+      mood: 'idle',
+      statusText: lastMsg?.role === 'reader' ? '静候你的回应' : '烛火正明',
+    };
+  }, [lastReader, lastAgent, hasActiveDrawRitual, lastMsg]);
+
+  const hasReaderSession = useMemo(
+    () =>
+      mode === 'oracle' ||
+      messages.some((m) => m.role === 'reader' || (m.role === 'agent' && m.mode === 'oracle')),
+    [mode, messages],
+  );
 
   const composerProps = {
     value: draft,
@@ -132,6 +236,7 @@ export default function OraclePage(): ReactElement {
   };
 
   const needsSetup = isLoaded && !canUseApi;
+  const opening = getReaderOpening(today ?? undefined);
 
   if (!isHydrated) {
     return (
@@ -150,11 +255,23 @@ export default function OraclePage(): ReactElement {
       <main id="main-content" className="page-container page-main">
         <div className="grid gap-14 lg:grid-cols-[minmax(0,1fr)_17rem] lg:gap-16">
           <section className="anim-rise max-w-2xl">
-            <p className="kicker min-h-5">{today ? dateLine(today) : ''}</p>
-            <h1 className="page-title mt-4">此刻，你想问什么？</h1>
-            <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-ink-soft">
-              把问题写下来，抽一副牌，收一封回信。每次解读都会自动存进手札。
-            </p>
+            {mode === 'oracle' ? (
+              <>
+                <ReaderPresence mood="idle" statusText={opening.timeLabel} />
+                <h1 className="page-title mt-5">{opening.greeting}</h1>
+                <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-ink-soft">
+                  {opening.subtext}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="kicker min-h-5">{today ? dateLine(today) : ''}</p>
+                <h1 className="page-title mt-4">此刻，你想问什么？</h1>
+                <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-ink-soft">
+                  把问题写下来，抽一副牌，收一封回信。每次解读都会自动存进手札。
+                </p>
+              </>
+            )}
 
             <div className="mt-8">
               <Composer variant="hero" {...composerProps} />
@@ -163,7 +280,7 @@ export default function OraclePage(): ReactElement {
             {needsSetup && (
               <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-line border-l-[3px] border-l-accent bg-surface px-4 py-3 text-sm text-ink-soft">
                 <span>
-                  还没有配置模型 API。{mode === 'self' ? '可以先亲手抽牌，解读前再配置。' : '神谕需要它才能回信。'}
+                  还没有配置模型 API。{mode === 'self' ? '可以先亲手抽牌，解读前再配置。' : '占卜师需要它才能与你对话。'}
                 </span>
                 <button type="button" onClick={openSettings} className="link">
                   去配置
@@ -171,25 +288,54 @@ export default function OraclePage(): ReactElement {
               </div>
             )}
 
-            <div className="mt-8">
-              <p className="text-[13px] text-ink-muted">不知道怎么问？从这里开个头：</p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {SUGGESTIONS.map((s) => (
-                  <button
-                    key={s.label}
-                    type="button"
-                    className="chip"
-                    onClick={() => {
-                      setDraft(s.question);
-                      setFocusSignal((n) => n + 1);
-                    }}
-                  >
-                    <span className="text-accent">{s.label}</span>
-                    {s.question}
-                  </button>
-                ))}
+            {mode === 'oracle' ? (
+              <div className="mt-8">
+                <p className="text-[13px] text-ink-muted">不知道怎么开头？可以先这样说：</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {ORACLE_STARTERS.map((starter) => (
+                    <button
+                      key={starter.label}
+                      type="button"
+                      disabled={isBusy}
+                      className="whisper-chip"
+                      onClick={() => {
+                        if (canUseApi) {
+                          setForceNewTopic(false);
+                          setAutoShuffleId(null);
+                          void chat.sendConsultation(starter.prompt, config);
+                        } else {
+                          setDraft(starter.prompt);
+                          setFocusSignal((n) => n + 1);
+                        }
+                      }}
+                    >
+                      <span className="text-accent">{starter.label}</span>
+                      <span>{starter.prompt}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="mt-8">
+                <p className="text-[13px] text-ink-muted">不知道怎么问？从这里开个头：</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {SUGGESTIONS.map((s) => (
+                    <button
+                      key={s.label}
+                      type="button"
+                      className="chip"
+                      onClick={() => {
+                        setDraft(s.question);
+                        setFocusSignal((n) => n + 1);
+                      }}
+                    >
+                      <span className="text-accent">{s.label}</span>
+                      {s.question}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
 
           <aside className="anim-rise space-y-10 [animation-delay:120ms] lg:pt-2">
@@ -204,36 +350,92 @@ export default function OraclePage(): ReactElement {
   return (
     <main id="main-content" className="page-container page-main pb-56 md:pb-48">
       <div className="mx-auto max-w-3xl">
-        <div className="flex items-center justify-between gap-4 border-b border-line pb-4">
-          <p className="kicker">{today ? dateLine(today) : '神谕'}</p>
-          <button type="button" onClick={chat.reset} disabled={isBusy} className="btn btn-ghost h-9 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+            <p className="kicker">{today ? dateLine(today) : '神谕'}</p>
+            <ReaderPresence compact mood={readerMood} statusText={readerStatusText} />
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setForceNewTopic(false);
+              setAutoShuffleId(null);
+              chat.reset();
+            }}
+            disabled={isBusy}
+            className="btn btn-ghost h-9 shrink-0 text-sm"
+          >
             新的一页
           </button>
         </div>
 
         <div className="mt-8 flex flex-col gap-5">
-          {messages.map((msg, index) =>
-            msg.role === 'user' ? (
-              <div
-                key={msg.id}
-                id={`q-${msg.id}`}
-                className={`anim-rise flex scroll-mt-28 items-start gap-3 ${index > 0 ? 'mt-10' : ''}`}
-              >
-                <span className="voice-label mt-1">问</span>
-                <p className="whitespace-pre-wrap font-hand text-[19px] leading-relaxed text-voice md:text-xl">
-                  {msg.content}
-                </p>
-              </div>
-            ) : (
+          {messages.map((msg, index) => {
+            if (msg.role === 'user') {
+              return (
+                <div
+                  key={msg.id}
+                  id={`q-${msg.id}`}
+                  className={`anim-rise flex scroll-mt-28 items-start gap-3 ${index > 0 ? 'mt-10' : ''}`}
+                >
+                  <span className="voice-label mt-1">{hasReaderSession ? '你' : '问'}</span>
+                  <p className="whitespace-pre-wrap font-hand text-[19px] leading-relaxed text-voice md:text-xl">
+                    {msg.content}
+                  </p>
+                </div>
+              );
+            }
+
+            if (msg.role === 'reader') {
+              return (
+                <ReaderDialogue
+                  key={msg.id}
+                  id={msg.id}
+                  content={msg.content}
+                  status={msg.status}
+                  suggestions={msg.suggestions}
+                  error={msg.error}
+                  notice={msg.notice}
+                  retry={msg.retry}
+                  isLatest={index === messages.length - 1}
+                  isBusy={isBusy}
+                  canUseApi={canUseApi}
+                  showProposeShortcut={index === messages.length - 1 && !isBusy && canUseApi}
+                  onSelectSuggestion={(text) => {
+                    if (canUseApi && !isBusy) {
+                      setForceNewTopic(false);
+                      setAutoShuffleId(null);
+                      void chat.sendConsultation(text, config);
+                    }
+                  }}
+                  onRequestSpread={() => {
+                    if (canUseApi && !isBusy) {
+                      setForceNewTopic(false);
+                      setAutoShuffleId(null);
+                      void chat.requestSpreadProposal(config);
+                    }
+                  }}
+                  onRetry={() => {
+                    if (canUseApi && !isBusy) {
+                      void chat.retryReaderMessage(msg.id, config);
+                    }
+                  }}
+                  onOpenSettings={openSettings}
+                />
+              );
+            }
+
+            return (
               <OracleLetter
                 key={msg.id}
                 message={msg}
                 isBusy={isBusy}
                 canUseApi={canUseApi}
+                autoShuffle={autoShuffleId === msg.id}
                 actions={actions}
               />
-            ),
-          )}
+            );
+          })}
         </div>
       </div>
 
@@ -241,13 +443,31 @@ export default function OraclePage(): ReactElement {
         <div className="mx-auto max-w-3xl px-4 pb-3 pt-3 md:px-0 md:pb-4">
           <Composer variant="dock" {...composerProps} />
           <div className="mt-1.5 flex min-h-5 items-center justify-between gap-3 px-1 text-xs text-ink-muted">
-            <span>
-              {intent === 'follow-up'
-                ? '追问会接着这次的牌来回答；想问别的事，就翻开新的一页。'
-                : intent === 'blocked'
-                  ? '牌还没抽完。'
-                  : ''}
-            </span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>
+                {intent === 'follow-up'
+                  ? '追问会接着这次的牌来回答；想问别的事，可开启新一轮或翻开新的一页。'
+                  : intent === 'blocked'
+                    ? '牌还没抽完。'
+                    : intent === 'proposal'
+                      ? '可直接点上方按钮开始抽牌，或继续向占卜师补充细节。'
+                      : intent === 'consult'
+                        ? '点上方气泡接着聊，或直接请占卜师定牌阵。'
+                        : ''}
+              </span>
+              {intent === 'follow-up' && !isBusy && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForceNewTopic(true);
+                    setFocusSignal((n) => n + 1);
+                  }}
+                  className="link shrink-0"
+                >
+                  开启新一轮占卜
+                </button>
+              )}
+            </div>
             {needsSetup && (
               <button type="button" onClick={openSettings} className="link shrink-0">
                 配置 API

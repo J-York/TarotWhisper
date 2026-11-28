@@ -5,7 +5,7 @@ import { useEffect, useRef, type ReactElement } from 'react';
 import type { DrawMode } from '@/hooks/useAgentChat';
 
 /** 下一次发送会发生什么 */
-export type ComposerIntent = 'new' | 'follow-up' | 'blocked';
+export type ComposerIntent = 'new' | 'consult' | 'proposal' | 'follow-up' | 'blocked';
 
 interface ComposerProps {
   variant: 'hero' | 'dock';
@@ -26,22 +26,38 @@ interface ComposerProps {
 }
 
 const MODES: { value: DrawMode; label: string }[] = [
-  { value: 'oracle', label: '神谕选牌' },
+  { value: 'oracle', label: '占卜师对坐' },
   { value: 'self', label: '我自己抽' },
 ];
 
 const MODE_HINTS: Record<DrawMode, string> = {
-  oracle: '神谕为你挑选牌阵，由你亲手洗牌抽牌，抽完自动解读。',
+  oracle: '先和占卜师面对面聊聊，理清念头后再由她择定牌阵、陪你亲手抽牌。',
   self: '你来选牌阵、亲手洗牌抽牌，抽完后请神谕解读。',
 };
 
 function placeholderFor(intent: ComposerIntent, mode: DrawMode, isBusy: boolean): string {
-  if (isBusy) return '神谕正在回信…';
+  if (isBusy) return '占卜师正在倾听或回信…';
   if (intent === 'blocked') return '先把这次的牌抽完，或者放弃后再提问';
+  if (intent === 'consult') return '继续对占卜师说，或点上方的话接着聊…';
+  if (intent === 'proposal') return '想补充细节、调整问题或换个方向？直接告诉我…';
   if (intent === 'follow-up') return '继续追问这次占卜…';
   return mode === 'self'
     ? '写下你的问题，然后亲手洗牌、抽牌'
-    : '写下你的问题，比如：这份新工作值得接受吗？';
+    : '不必想得太完整，先说说此刻心里最牵动你的事…';
+}
+
+function submitLabelFor(intent: ComposerIntent, mode: DrawMode): string {
+  switch (intent) {
+    case 'consult':
+      return '回应';
+    case 'proposal':
+      return '继续说说';
+    case 'follow-up':
+      return '追问';
+    case 'blocked':
+    case 'new':
+      return mode === 'self' ? '开始抽牌' : '坐下聊聊';
+  }
 }
 
 export function Composer({
@@ -102,7 +118,7 @@ export function Composer({
     </div>
   );
 
-  const submitLabel = intent === 'follow-up' ? '追问' : mode === 'self' ? '开始抽牌' : '请神谕选阵';
+  const submitLabel = submitLabelFor(intent, mode);
 
   if (!isDock) {
     return (
@@ -148,7 +164,11 @@ export function Composer({
       {showModes && <div className="mb-2 flex items-center gap-3">{modeToggle}</div>}
       <div className="field-shell flex items-end gap-2 py-1.5 pl-4 pr-1.5">
         <label htmlFor="oracle-dock-input" className="sr-only">
-          {intent === 'follow-up' ? '追问' : '你的问题'}
+          {intent === 'follow-up'
+            ? '追问'
+            : intent === 'consult' || intent === 'proposal'
+              ? '对占卜师说'
+              : '你的问题'}
         </label>
         <textarea
           id="oracle-dock-input"

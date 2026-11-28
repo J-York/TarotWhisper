@@ -8,12 +8,15 @@ import { Interpretation } from '@/components/Interpretation';
 import { SpreadBoard } from '@/components/SpreadBoard';
 import { SpreadSelector } from '@/components/SpreadSelector';
 import type { AgentMessage, FollowUpMessage, RitualStage } from '@/hooks/useAgentChat';
+import { getCardPickWhisper, getPositionGuideWhisper } from '@/lib/agent/cardWhispers';
 import { makeSupplementaryPositions } from '@/lib/tarot/draw';
 import type { DrawnCard, Spread } from '@/lib/tarot/types';
 
 export interface OracleLetterActions {
   regenerate: (agentId: string) => void;
   regenerateFollowUp: (agentId: string, followUpId: string) => void;
+  acceptProposal: (agentId: string) => void;
+  changeSpread: (agentId: string) => void;
   chooseSpread: (agentId: string, spread: Spread) => void;
   backToSpreadChoice: (agentId: string) => void;
   completeDraw: (agentId: string, drawnCards: DrawnCard[]) => void;
@@ -35,6 +38,7 @@ interface OracleLetterProps {
   /** 有回合正在生成（包括别处发起的） */
   isBusy: boolean;
   canUseApi: boolean;
+  autoShuffle?: boolean;
   actions: OracleLetterActions;
 }
 
@@ -55,7 +59,12 @@ function useStaggeredReveal(total: number): number {
 
 const RITUAL_STEPS = ['选牌阵', '洗牌抽牌', '解读'];
 const STEP_NUMERALS = ['一', '二', '三'];
-const STAGE_INDEX: Record<RitualStage, number> = { spread: 0, shuffle: 1, reveal: 2 };
+const STAGE_INDEX: Record<RitualStage, number> = {
+  proposal: 0,
+  spread: 0,
+  shuffle: 1,
+  reveal: 2,
+};
 
 function RitualSteps({ current }: { current: number }): ReactElement {
   return (
@@ -82,9 +91,16 @@ function Section({ children, className = '' }: { children: ReactNode; className?
   return <div className={`border-t border-dashed border-line px-5 py-6 md:px-8 ${className}`}>{children}</div>;
 }
 
-export function OracleLetter({ message, isBusy, canUseApi, actions }: OracleLetterProps): ReactElement {
+export function OracleLetter({
+  message,
+  isBusy,
+  canUseApi,
+  autoShuffle = false,
+  actions,
+}: OracleLetterProps): ReactElement {
   const { id, mode, status, spread, drawnCards } = message;
   const isRitual = status === 'ritual';
+  const isProposal = isRitual && message.ritualStage === 'proposal' && Boolean(spread);
   const isRevealRitual = isRitual && message.ritualStage === 'reveal' && drawnCards.length > 0;
   const allRevealed = drawnCards.length > 0 && message.revealedCount >= drawnCards.length;
   const autoRevealed = useStaggeredReveal(drawnCards.length);
@@ -98,7 +114,9 @@ export function OracleLetter({ message, isBusy, canUseApi, actions }: OracleLett
       : autoRevealed;
 
   let title: string;
-  if (spread) {
+  if (isProposal && spread) {
+    title = `为你备好「${spread.nameCn}」 · ${spread.positions.length} 张`;
+  } else if (spread) {
     title = `${mode === 'self' ? '你选了' : '为你选了'}「${spread.nameCn}」 · ${spread.positions.length} 张`;
   } else if (isRitual) {
     title = '先选一个牌阵';
@@ -108,12 +126,22 @@ export function OracleLetter({ message, isBusy, canUseApi, actions }: OracleLett
     title = '这次没能开始';
   }
 
+  const headerKicker = isProposal
+    ? mode === 'self'
+      ? '亲手抽牌'
+      : '占卜师布阵'
+    : mode === 'self'
+      ? '亲手抽牌'
+      : '神谕选牌';
+
   return (
-    <article className="panel anim-rise">
+    <article id={`a-${id}`} className="panel anim-rise scroll-mt-28">
       <header className="px-5 pb-5 pt-5 md:px-8 md:pt-6">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <p className="kicker">{mode === 'self' ? '亲手抽牌' : '神谕选牌'}</p>
-          {isRitual && message.ritualStage && <RitualSteps current={STAGE_INDEX[message.ritualStage]} />}
+          <p className="kicker">{headerKicker}</p>
+          {isRitual && message.ritualStage && !isProposal && (
+            <RitualSteps current={STAGE_INDEX[message.ritualStage]} />
+          )}
         </div>
         <h3 className="mt-3 text-[17px] font-semibold text-ink">{title}</h3>
         {mode === 'oracle' && message.spreadReason && (
@@ -121,8 +149,90 @@ export function OracleLetter({ message, isBusy, canUseApi, actions }: OracleLett
         )}
       </header>
 
+      {isProposal && spread && (
+        <Section>
+          <div className="proposal-card p-4 md:p-5">
+            {message.resolvedQuestion && (
+              <blockquote className="rounded-md border border-line border-l-[3px] border-l-accent bg-sunken/40 px-3.5 py-2.5 text-sm leading-relaxed text-ink-soft">
+                <span>我将为这个问题起阵：</span>
+                <span className="font-hand text-base text-voice">{message.resolvedQuestion}</span>
+              </blockquote>
+            )}
+
+            <ol
+              className={`grid gap-2 ${
+                spread.positions.length === 1 ? '' : 'sm:grid-cols-2'
+              } ${message.resolvedQuestion ? 'mt-4' : ''}`}
+              aria-label="牌阵阵位"
+            >
+              {spread.positions.map((pos, idx) => (
+                <li
+                  key={pos.id}
+                  className="flex items-start gap-2.5 rounded-md border border-line bg-canvas/45 px-3 py-2"
+                >
+                  <span className="mt-0.5 inline-grid h-5 w-5 shrink-0 place-items-center rounded-full border border-line-strong bg-surface font-latin text-xs font-semibold text-accent">
+                    {idx + 1}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-semibold text-ink">{pos.nameCn}</p>
+                    <p className="mt-0.5 text-xs leading-snug text-ink-muted">{pos.description}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => actions.acceptProposal(id)}
+                disabled={isBusy}
+                className="btn btn-primary h-10 px-5 text-sm"
+              >
+                好，开始洗牌抽牌
+              </button>
+              <button
+                type="button"
+                onClick={() => actions.changeSpread(id)}
+                disabled={isBusy}
+                className="btn btn-secondary h-10 px-4 text-sm"
+              >
+                换个牌阵
+              </button>
+              {canUseApi && (
+                <button
+                  type="button"
+                  onClick={() => actions.quickDraw(id)}
+                  disabled={isBusy}
+                  className="btn btn-secondary h-10 px-4 text-sm"
+                >
+                  请占卜师代抽
+                </button>
+              )}
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
+              <p>想补充细节或调整问题，也可以直接在下方对我说。</p>
+              <button
+                type="button"
+                onClick={() => actions.discard(id)}
+                disabled={isBusy}
+                className="text-ink-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                暂不抽牌
+              </button>
+            </div>
+          </div>
+        </Section>
+      )}
+
       {isRitual && (message.ritualStage === 'spread' || message.ritualStage === 'shuffle' || !spread) && (
-        <RitualDeckSection message={message} isBusy={isBusy} canUseApi={canUseApi} actions={actions} />
+        <RitualDeckSection
+          message={message}
+          isBusy={isBusy}
+          canUseApi={canUseApi}
+          autoShuffle={autoShuffle}
+          actions={actions}
+        />
       )}
 
       {drawnCards.length > 0 && spread && (
@@ -229,7 +339,13 @@ export function OracleLetter({ message, isBusy, canUseApi, actions }: OracleLett
 
 /* ─── 选阵、洗牌与扇形挑牌 ─── */
 
-function RitualDeckSection({ message, isBusy, canUseApi, actions }: OracleLetterProps): ReactElement {
+function RitualDeckSection({
+  message,
+  isBusy,
+  canUseApi,
+  autoShuffle = false,
+  actions,
+}: OracleLetterProps): ReactElement {
   const { id, mode, spread, ritualStage } = message;
 
   if (ritualStage === 'spread' || !spread) {
@@ -237,14 +353,25 @@ function RitualDeckSection({ message, isBusy, canUseApi, actions }: OracleLetter
       <Section>
         <SpreadSelector selectedId={spread?.id} onSelect={(s) => actions.chooseSpread(id, s)} />
         <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
-          <button
-            type="button"
-            onClick={() => actions.handOver(id)}
-            disabled={isBusy || !canUseApi}
-            className="link disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            拿不定主意？交给神谕来选
-          </button>
+          {mode === 'self' ? (
+            <button
+              type="button"
+              onClick={() => actions.handOver(id)}
+              disabled={isBusy || !canUseApi}
+              className="link disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              拿不定主意？交给神谕来选
+            </button>
+          ) : spread ? (
+            <button
+              type="button"
+              onClick={() => actions.chooseSpread(id, spread)}
+              disabled={isBusy}
+              className="link disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              仍用「{spread.nameCn}」去洗牌
+            </button>
+          ) : null}
           <button type="button" onClick={() => actions.discard(id)} className="text-ink-muted hover:text-ink">
             放弃这次
           </button>
@@ -261,17 +388,26 @@ function RitualDeckSection({ message, isBusy, canUseApi, actions }: OracleLetter
       <div className="mt-6">
         <CardDeck
           positions={spread.positions}
+          readerMode={mode === 'oracle'}
+          autoStart={autoShuffle}
+          question={message.resolvedQuestion}
+          getPositionGuide={mode === 'oracle' ? getPositionGuideWhisper : undefined}
+          getPickWhisper={mode === 'oracle' ? getCardPickWhisper : undefined}
           onComplete={(cards) => actions.completeDraw(id, cards)}
           onQuickDraw={mode === 'oracle' && canUseApi ? () => actions.quickDraw(id) : undefined}
           disabled={isBusy}
         />
       </div>
       <div className="mt-6 flex justify-center gap-5 text-sm">
-        {mode === 'self' && (
-          <button type="button" onClick={() => actions.backToSpreadChoice(id)} className="link">
-            换个牌阵
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() =>
+            mode === 'oracle' ? actions.changeSpread(id) : actions.backToSpreadChoice(id)
+          }
+          className="link"
+        >
+          换个牌阵
+        </button>
         <button type="button" onClick={() => actions.discard(id)} className="text-ink-muted hover:text-ink">
           放弃这次
         </button>
@@ -342,15 +478,19 @@ function FollowUpSection({
       </div>
 
       {fu.decision === 'draw' && (fu.reason || isRitual) && (
-        <p className="mt-3 text-[13px] leading-relaxed text-ink-muted">
-          补抽 {fu.drawCount} 张{fu.reason ? ` · ${fu.reason}` : ''}
-        </p>
+        <div className="mt-3 rounded-md border border-line bg-sunken/35 px-3.5 py-2.5 text-[13px] leading-relaxed text-ink-soft">
+          <span className="font-medium text-accent">补抽 {fu.drawCount} 张</span>
+          {fu.reason && (
+            <span className="font-hand text-[15px] text-ink-soft"> · {fu.reason}</span>
+          )}
+        </div>
       )}
 
       {isRitual && fu.ritualStage === 'shuffle' && supplementaryPositions.length > 0 && (
         <div className="mt-6">
           <CardDeck
             compact
+            readerMode={agent.mode === 'oracle'}
             positions={supplementaryPositions}
             excludeCardIds={excludeCardIds}
             onComplete={(cards) => actions.completeFollowUpDraw(agent.id, fu.id, cards)}
