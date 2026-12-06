@@ -73,15 +73,12 @@ export default function ReadingDetailPage({ params }: PageProps): ReactElement {
   return (
     <main id="main-content" className="page-container page-main">
       <div className="mx-auto max-w-3xl">
-        <div className="flex items-center justify-between gap-3">
-          <Link href="/history" className="btn btn-ghost -ml-2.5 h-9 text-sm">
-            <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
-              <path d="m10 3-5 5 5 5" />
-            </svg>
-            手札
+        <div className="flex items-center justify-between gap-3 text-[13px]">
+          <Link href="/history" className="link-quiet inline-flex items-center gap-1">
+            ← 手札
           </Link>
-          <button type="button" onClick={() => void handleDelete()} className="btn btn-ghost h-9 text-sm">
-            删除
+          <button type="button" onClick={() => void handleDelete()} className="link-quiet">
+            删除这篇
           </button>
         </div>
 
@@ -127,13 +124,16 @@ export default function ReadingDetailPage({ params }: PageProps): ReactElement {
           ))}
         </article>
 
-        <footer className="mt-10 flex flex-wrap items-center justify-between gap-3">
-          <Link href="/history" className="btn btn-secondary h-10 px-5 text-sm">
-            回到手札
+        <footer className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5 text-sm text-ink-muted">
+          <Link href="/history" className="link-quiet">
+            ← 回到全部手札
           </Link>
-          <Link href="/" className="btn btn-primary h-10 px-5 text-sm">
-            去问神谕
-          </Link>
+          <span>
+            有新的念头？
+            <Link href="/" className="link ml-1">
+              去问神谕 →
+            </Link>
+          </span>
         </footer>
       </div>
 

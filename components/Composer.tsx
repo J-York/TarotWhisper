@@ -25,14 +25,19 @@ interface ComposerProps {
   focusSignal?: number;
 }
 
-const MODES: { value: DrawMode; label: string }[] = [
-  { value: 'oracle', label: '占卜师对坐' },
-  { value: 'self', label: '我自己抽' },
-];
-
-const MODE_HINTS: Record<DrawMode, string> = {
-  oracle: '先和占卜师面对面聊聊，理清念头后再由她择定牌阵、陪你亲手抽牌。',
-  self: '你来选牌阵、亲手洗牌抽牌，抽完后请神谕解读。',
+const MODE_HINTS: Record<DrawMode, { hint: string; switchLead: string; switchLabel: string; nextMode: DrawMode }> = {
+  oracle: {
+    hint: '先和占卜师面对面聊聊，理清念头后再择定牌阵、陪你亲手抽牌。',
+    switchLead: '想直接自己选阵抽牌？',
+    switchLabel: '改由我自己抽',
+    nextMode: 'self',
+  },
+  self: {
+    hint: '你来选牌阵、亲手洗牌抽牌，抽完后请神谕解读。',
+    switchLead: '想先和占卜师聊聊理清思绪？',
+    switchLabel: '改和占卜师对坐',
+    nextMode: 'oracle',
+  },
 };
 
 function placeholderFor(intent: ComposerIntent, mode: DrawMode, isBusy: boolean): string {
@@ -76,7 +81,6 @@ export function Composer({
 }: ComposerProps): ReactElement {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const isDock = variant === 'dock';
-  const showModes = intent === 'new' && !isBusy;
   const inputDisabled = isBusy || intent === 'blocked';
 
   // 底栏输入框随内容长高；清空后复原
@@ -100,25 +104,8 @@ export function Composer({
     }
   };
 
-  const modeToggle = (
-    <div className="inline-flex rounded-md border border-line-strong bg-surface p-0.5" role="group" aria-label="选牌方式">
-      {MODES.map((m) => (
-        <button
-          key={m.value}
-          type="button"
-          onClick={() => onModeChange(m.value)}
-          aria-pressed={mode === m.value}
-          className={`h-8 rounded-[5px] px-3 text-[13px] tracking-[0.06em] transition-colors duration-150 ${
-            mode === m.value ? 'bg-ink text-canvas' : 'text-ink-soft hover:text-ink'
-          }`}
-        >
-          {m.label}
-        </button>
-      ))}
-    </div>
-  );
-
   const submitLabel = submitLabelFor(intent, mode);
+  const modeCopy = MODE_HINTS[mode];
 
   if (!isDock) {
     return (
@@ -139,64 +126,72 @@ export function Composer({
             spellCheck={false}
             className="ruled field-bare block w-full resize-none font-hand text-[19px] text-voice md:text-xl"
           />
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-            {modeToggle}
+          <div className="mt-4 flex items-center justify-between gap-3">
+            <span className="hidden text-xs text-ink-muted md:inline">
+              Enter 发送 · Shift + Enter 换行
+            </span>
             <button
               type="button"
               onClick={onSubmit}
               disabled={!canSubmit}
-              className="btn btn-primary h-11 px-6"
+              className="btn btn-primary ml-auto h-11 px-6"
             >
               {submitLabel}
             </button>
           </div>
         </div>
         <p className="mt-3 text-[13px] leading-relaxed text-ink-muted">
-          {MODE_HINTS[mode]}
-          <span className="hidden md:inline"> Enter 发送，Shift + Enter 换行。</span>
+          <span>{modeCopy.hint}</span>{' '}
+          <span className="inline-block">
+            {modeCopy.switchLead}
+            <button
+              type="button"
+              onClick={() => onModeChange(modeCopy.nextMode)}
+              className="link ml-1"
+            >
+              {modeCopy.switchLabel}
+            </button>
+          </span>
         </p>
       </div>
     );
   }
 
   return (
-    <div>
-      {showModes && <div className="mb-2 flex items-center gap-3">{modeToggle}</div>}
-      <div className="field-shell flex items-end gap-2 py-1.5 pl-4 pr-1.5">
-        <label htmlFor="oracle-dock-input" className="sr-only">
-          {intent === 'follow-up'
-            ? '追问'
-            : intent === 'consult' || intent === 'proposal'
-              ? '对占卜师说'
-              : '你的问题'}
-        </label>
-        <textarea
-          id="oracle-dock-input"
-          ref={inputRef}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder={placeholderFor(intent, mode, isBusy)}
-          disabled={inputDisabled}
-          rows={1}
-          spellCheck={false}
-          className="field-bare max-h-40 min-h-9 flex-1 resize-none py-1.5 font-hand text-[17px] leading-relaxed text-voice disabled:cursor-not-allowed"
-        />
-        {isRunning ? (
-          <button type="button" onClick={onStop} className="btn btn-secondary h-9 shrink-0 px-4 text-sm">
-            停止
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onSubmit}
-            disabled={!canSubmit}
-            className="btn btn-primary h-9 shrink-0 px-4 text-sm"
-          >
-            {submitLabel}
-          </button>
-        )}
-      </div>
+    <div className="field-shell flex items-end gap-2 py-1.5 pl-4 pr-1.5">
+      <label htmlFor="oracle-dock-input" className="sr-only">
+        {intent === 'follow-up'
+          ? '追问'
+          : intent === 'consult' || intent === 'proposal'
+            ? '对占卜师说'
+            : '你的问题'}
+      </label>
+      <textarea
+        id="oracle-dock-input"
+        ref={inputRef}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={handleKeyDown}
+        placeholder={placeholderFor(intent, mode, isBusy)}
+        disabled={inputDisabled}
+        rows={1}
+        spellCheck={false}
+        className="field-bare max-h-40 min-h-9 flex-1 resize-none py-1.5 font-hand text-[17px] leading-relaxed text-voice disabled:cursor-not-allowed"
+      />
+      {isRunning ? (
+        <button type="button" onClick={onStop} className="btn btn-secondary h-9 shrink-0 px-4 text-sm">
+          停止
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={onSubmit}
+          disabled={!canSubmit}
+          className="btn btn-primary h-9 shrink-0 px-4 text-sm"
+        >
+          {submitLabel}
+        </button>
+      )}
     </div>
   );
 }

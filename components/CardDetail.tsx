@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useEffectEvent, useRef, type ReactElement } from 'react';
+import Link from 'next/link';
 
 import { CardPlate } from '@/components/CardPlate';
 import { Dialog, DialogCloseButton } from '@/components/Dialog';
@@ -85,6 +86,17 @@ export function CardDetail({ card, onClose, onPrev, onNext, position }: CardDeta
 
               <Meaning label="正位" keywords={card.keywords.upright} meaning={card.meaning.upright} />
               <Meaning label="逆位" keywords={card.keywords.reversed} meaning={card.meaning.reversed} reversed />
+
+              <p className="mt-6 border-t border-dashed border-line pt-4 text-[13px] text-ink-muted">
+                想围绕「{card.nameCn}」聊聊此刻的困惑？
+                <Link
+                  href={`/?q=${encodeURIComponent(`我在牌典里看到「${card.nameCn}」，想围绕这张牌聊聊此刻的心境。`)}`}
+                  onClick={onClose}
+                  className="link ml-1"
+                >
+                  带去问神谕 →
+                </Link>
+              </p>
             </div>
           </div>
         </>

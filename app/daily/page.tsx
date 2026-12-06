@@ -238,8 +238,8 @@ export default function DailyPage(): ReactElement {
           </p>
         </div>
         {!isToday && (
-          <button type="button" onClick={goToday} className="btn btn-secondary h-10 px-4 text-sm">
-            回到今天
+          <button type="button" onClick={goToday} className="link shrink-0 text-sm">
+            ← 回到今天
           </button>
         )}
       </header>
@@ -299,9 +299,18 @@ export default function DailyPage(): ReactElement {
               </p>
               <p className="mt-4 break-keep text-[15px] leading-relaxed text-ink">{keywords.join(' · ')}</p>
               <p className="mt-4 text-left text-[15px] leading-relaxed text-ink-soft">{meaning}</p>
-              <Link href={`/library?card=${card.id}`} className="link mt-5 inline-block text-sm">
-                在牌典中查看这张牌
-              </Link>
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[13px] text-ink-muted">
+                <Link href={`/library?card=${card.id}`} className="link-quiet">
+                  在牌典中查看
+                </Link>
+                <span className="text-line-strong" aria-hidden>·</span>
+                <Link
+                  href={`/?q=${encodeURIComponent(`${isToday ? '今天' : `${formatMonthDay(activeDate)}`}翻到了「${card.nameCn}（${isReversed ? '逆位' : '正位'}）」，想结合此刻的处境聊聊这张牌。`)}`}
+                  className="link"
+                >
+                  带去问神谕 →
+                </Link>
+              </div>
             </div>
           </div>
         </article>
@@ -314,7 +323,7 @@ export default function DailyPage(): ReactElement {
                 神谕的话
               </h2>
               {current?.isLoading && (
-                <button type="button" onClick={stopReading} className="btn btn-ghost h-8 text-sm">
+                <button type="button" onClick={stopReading} className="link-quiet text-[13px]">
                   停止
                 </button>
               )}
@@ -332,8 +341,8 @@ export default function DailyPage(): ReactElement {
                   onOpenSettings={needsSetup ? openSettings : undefined}
                 />
                 {!current.isLoading && canUseApi && (
-                  <div className="mt-6 flex justify-end">
-                    <button type="button" onClick={() => void requestReading()} className="btn btn-ghost h-9 text-sm">
+                  <div className="mt-5 flex justify-end text-[13px]">
+                    <button type="button" onClick={() => void requestReading()} className="link-quiet">
                       {current.content ? '重新生成' : '重试'}
                     </button>
                   </div>

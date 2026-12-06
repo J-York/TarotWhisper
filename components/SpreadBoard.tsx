@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactElement } from 'react';
+import Link from 'next/link';
 
 import { TarotCardComponent, type CardSize } from '@/components/TarotCard';
 import type { DrawnCard } from '@/lib/tarot/types';
@@ -145,10 +146,14 @@ function SpreadCell({
       >
         {isRevealed ? (
           <span className="anim-fade block">
-            <span className="block truncate text-sm font-semibold text-ink">
+            <Link
+              href={`/library?card=${drawn.card.id}`}
+              title={`在牌典中查看「${drawn.card.nameCn}」`}
+              className="block truncate text-sm font-semibold text-ink transition-colors hover:text-accent hover:underline hover:decoration-accent/45 hover:underline-offset-4"
+            >
               {crossing ? `${drawn.position.nameCn} · ` : ''}
               {drawn.card.nameCn}
-            </span>
+            </Link>
             <span className={`text-xs ${drawn.isReversed ? 'text-accent' : 'text-ink-muted'}`}>
               {drawn.isReversed ? '逆位' : '正位'}
             </span>
