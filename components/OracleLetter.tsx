@@ -181,7 +181,7 @@ export function OracleLetter({
               ))}
             </ol>
 
-            <div className="mt-5 flex flex-wrap items-center gap-3">
+            <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2.5">
               <button
                 type="button"
                 onClick={() => actions.acceptProposal(id)}
@@ -190,37 +190,43 @@ export function OracleLetter({
               >
                 好，开始洗牌抽牌
               </button>
-              <button
-                type="button"
-                onClick={() => actions.changeSpread(id)}
-                disabled={isBusy}
-                className="btn btn-secondary h-10 px-4 text-sm"
-              >
-                换个牌阵
-              </button>
-              {canUseApi && (
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-ink-muted">
                 <button
                   type="button"
-                  onClick={() => actions.quickDraw(id)}
+                  onClick={() => actions.changeSpread(id)}
                   disabled={isBusy}
-                  className="btn btn-secondary h-10 px-4 text-sm"
+                  className="link-quiet"
                 >
-                  请占卜师代抽
+                  换个牌阵
                 </button>
-              )}
+                {canUseApi && (
+                  <>
+                    <span className="text-line-strong" aria-hidden>·</span>
+                    <button
+                      type="button"
+                      onClick={() => actions.quickDraw(id)}
+                      disabled={isBusy}
+                      className="link-quiet"
+                    >
+                      请占卜师代抽
+                    </button>
+                  </>
+                )}
+                <span className="text-line-strong" aria-hidden>·</span>
+                <button
+                  type="button"
+                  onClick={() => actions.discard(id)}
+                  disabled={isBusy}
+                  className="link-quiet"
+                >
+                  暂不抽牌
+                </button>
+              </div>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
-              <p>想补充细节或调整问题，也可以直接在下方对我说。</p>
-              <button
-                type="button"
-                onClick={() => actions.discard(id)}
-                disabled={isBusy}
-                className="text-ink-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                暂不抽牌
-              </button>
-            </div>
+            <p className="mt-3.5 text-xs text-ink-muted">
+              想补充细节或调整问题，也可以直接在下方对我说。
+            </p>
           </div>
         </Section>
       )}
@@ -281,11 +287,11 @@ export function OracleLetter({
                   </>
                 )}
               </div>
-              <div className="mt-4 flex justify-center text-sm">
+              <div className="mt-4 flex justify-center text-[13px]">
                 <button
                   type="button"
                   onClick={() => actions.discard(id)}
-                  className="text-ink-muted hover:text-ink"
+                  className="link-quiet"
                 >
                   放弃这次
                 </button>
@@ -307,14 +313,23 @@ export function OracleLetter({
             onOpenSettings={!canUseApi ? actions.openSettings : undefined}
           />
           {(canRegenerate || message.readingId) && status !== 'running' && (
-            <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
-              {message.readingId && status === 'done' && (
-                <Link href={`/history/${message.readingId}`} className="btn btn-ghost h-9 text-sm">
-                  在手札中查看
-                </Link>
-              )}
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line/70 pt-4 text-[13px] text-ink-muted">
+              <div className="flex flex-wrap items-center gap-x-1.5">
+                {message.readingId && status === 'done' && (
+                  <>
+                    <span>已自动存入手札，</span>
+                    <Link href={`/history/${message.readingId}`} className="link-quiet">
+                      在手札中查看 →
+                    </Link>
+                  </>
+                )}
+              </div>
               {canRegenerate && (
-                <button type="button" onClick={() => actions.regenerate(id)} className="btn btn-ghost h-9 text-sm">
+                <button
+                  type="button"
+                  onClick={() => actions.regenerate(id)}
+                  className="link-quiet ml-auto"
+                >
                   重新生成
                 </button>
               )}
@@ -352,13 +367,13 @@ function RitualDeckSection({
     return (
       <Section>
         <SpreadSelector selectedId={spread?.id} onSelect={(s) => actions.chooseSpread(id, s)} />
-        <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+        <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-ink-muted">
           {mode === 'self' ? (
             <button
               type="button"
               onClick={() => actions.handOver(id)}
               disabled={isBusy || !canUseApi}
-              className="link disabled:cursor-not-allowed disabled:opacity-50"
+              className="link"
             >
               拿不定主意？交给神谕来选
             </button>
@@ -367,12 +382,12 @@ function RitualDeckSection({
               type="button"
               onClick={() => actions.chooseSpread(id, spread)}
               disabled={isBusy}
-              className="link disabled:cursor-not-allowed disabled:opacity-50"
+              className="link"
             >
               仍用「{spread.nameCn}」去洗牌
             </button>
           ) : null}
-          <button type="button" onClick={() => actions.discard(id)} className="text-ink-muted hover:text-ink">
+          <button type="button" onClick={() => actions.discard(id)} className="link-quiet">
             放弃这次
           </button>
         </div>
@@ -398,17 +413,18 @@ function RitualDeckSection({
           disabled={isBusy}
         />
       </div>
-      <div className="mt-6 flex justify-center gap-5 text-sm">
+      <div className="mt-5 flex justify-center gap-4 text-[13px] text-ink-muted">
         <button
           type="button"
           onClick={() =>
             mode === 'oracle' ? actions.changeSpread(id) : actions.backToSpreadChoice(id)
           }
-          className="link"
+          className="link-quiet"
         >
           换个牌阵
         </button>
-        <button type="button" onClick={() => actions.discard(id)} className="text-ink-muted hover:text-ink">
+        <span className="text-line-strong" aria-hidden>·</span>
+        <button type="button" onClick={() => actions.discard(id)} className="link-quiet">
           放弃这次
         </button>
       </div>
@@ -497,11 +513,11 @@ function FollowUpSection({
             onQuickDraw={canUseApi ? () => actions.quickDrawFollowUp(agent.id, fu.id) : undefined}
             disabled={isBusy}
           />
-          <div className="mt-4 flex justify-center text-sm">
+          <div className="mt-4 flex justify-center text-[13px]">
             <button
               type="button"
               onClick={() => actions.discardFollowUp(agent.id, fu.id)}
-              className="text-ink-muted hover:text-ink"
+              className="link-quiet"
             >
               放弃这次追问
             </button>
@@ -560,11 +576,11 @@ function FollowUpSection({
                   </>
                 )}
               </div>
-              <div className="mt-3 flex justify-center text-sm">
+              <div className="mt-3 flex justify-center text-[13px]">
                 <button
                   type="button"
                   onClick={() => actions.discardFollowUp(agent.id, fu.id)}
-                  className="text-ink-muted hover:text-ink"
+                  className="link-quiet"
                 >
                   放弃这次追问
                 </button>
@@ -589,11 +605,11 @@ function FollowUpSection({
       )}
 
       {canRegenerate && (
-        <div className="mt-5 flex justify-end">
+        <div className="mt-5 flex justify-end text-[13px]">
           <button
             type="button"
             onClick={() => actions.regenerateFollowUp(agent.id, fu.id)}
-            className="btn btn-ghost h-9 text-sm"
+            className="link-quiet"
           >
             重新生成
           </button>

@@ -416,7 +416,25 @@
     transition: text-decoration-color 180ms var(--ease-out);
     cursor: pointer;
   }
-  .link:hover { text-decoration-color: var(--accent); }
+  .link:hover:not(:disabled) { text-decoration-color: var(--accent); }
+  .link:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  /* 轻巧小字操作：平常低调融入说明文，悬停时亮起朱砂 */
+  .link-quiet {
+    color: var(--ink-soft);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklab, var(--line-strong) 80%, transparent);
+    text-underline-offset: 0.25em;
+    transition:
+      color 180ms var(--ease-out),
+      text-decoration-color 180ms var(--ease-out);
+    cursor: pointer;
+  }
+  .link-quiet:hover:not(:disabled) {
+    color: var(--accent);
+    text-decoration-color: color-mix(in oklab, var(--accent) 55%, transparent);
+  }
+  .link-quiet:disabled { opacity: 0.45; cursor: not-allowed; }
 
   .rule-double {
     height: 4px;

@@ -112,31 +112,33 @@ export default function HistoryPage(): ReactElement {
           </section>
         ) : (
           <>
-            <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-line py-2">
-              <span className="text-[13px] text-ink-muted" aria-live="polite">
+            <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-line py-2.5 text-[13px]">
+              <span className="text-ink-muted" aria-live="polite">
                 {isSelecting ? `已选 ${selectedIds.size} 篇` : `共 ${readings.length} 篇`}
               </span>
-              <div className="ml-auto flex items-center gap-1">
+              <div className="ml-auto flex items-center gap-3.5 text-ink-muted">
                 {isSelecting ? (
                   <>
-                    <button type="button" onClick={exitSelection} className="btn btn-ghost h-9 text-sm">
+                    <button type="button" onClick={exitSelection} className="link-quiet">
                       取消
                     </button>
+                    <span className="text-line-strong" aria-hidden>·</span>
                     <button
                       type="button"
                       onClick={() => void handleDeleteSelected()}
                       disabled={selectedIds.size === 0}
-                      className="btn btn-secondary h-9 px-4 text-sm text-accent-strong"
+                      className="link"
                     >
                       删除所选
                     </button>
                   </>
                 ) : (
                   <>
-                    <button type="button" onClick={() => setIsSelecting(true)} className="btn btn-ghost h-9 text-sm">
+                    <button type="button" onClick={() => setIsSelecting(true)} className="link-quiet">
                       选择
                     </button>
-                    <button type="button" onClick={() => void handleClearAll()} className="btn btn-ghost h-9 text-sm">
+                    <span className="text-line-strong" aria-hidden>·</span>
+                    <button type="button" onClick={() => void handleClearAll()} className="link-quiet">
                       清空全部
                     </button>
                   </>

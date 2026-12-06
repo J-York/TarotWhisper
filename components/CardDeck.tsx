@@ -529,20 +529,21 @@ export function CardDeck({
           共 {pool.length} 张牌，可左右循环滑动挑选
         </p>
 
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-5 text-sm">
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-3.5 text-[13px] text-ink-muted">
           <button
             type="button"
             onClick={startShuffle}
             disabled={disabled || isDone}
-            className="link disabled:cursor-not-allowed disabled:opacity-45"
+            className="link"
           >
             重新洗牌
           </button>
+          <span className="text-line-strong" aria-hidden>·</span>
           <button
             type="button"
             onClick={handleAutoFinish}
             disabled={disabled || isDone}
-            className="text-ink-soft hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
+            className="link-quiet"
           >
             帮我选完
           </button>
@@ -575,28 +576,16 @@ export function CardDeck({
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center justify-center gap-3">
-        <button
-          type="button"
-          onClick={startShuffle}
-          disabled={disabled || isShuffling}
-          className={`btn btn-primary ${compact ? 'h-10 px-6 text-sm' : 'h-11 px-7'}`}
-        >
-          {isShuffling ? '正在洗牌…' : '开始洗牌'}
-        </button>
-        {onQuickDraw && !isShuffling && (
-          <button
-            type="button"
-            onClick={onQuickDraw}
-            disabled={disabled}
-            className={`btn btn-secondary ${compact ? 'h-10 px-4 text-sm' : 'h-11 px-5'}`}
-          >
-            {quickDrawLabel}
-          </button>
-        )}
-      </div>
+      <button
+        type="button"
+        onClick={startShuffle}
+        disabled={disabled || isShuffling}
+        className={`btn btn-primary ${compact ? 'h-10 px-6 text-sm' : 'h-11 px-7'}`}
+      >
+        {isShuffling ? '正在洗牌…' : '开始洗牌'}
+      </button>
 
-      <p className="text-[13px] text-ink-muted" role="status">
+      <p className="text-center text-[13px] leading-relaxed text-ink-muted" role="status">
         {readerMode
           ? isShuffling
             ? trimmedQuestion
@@ -605,7 +594,22 @@ export function CardDeck({
             : '洗好牌后，我把牌扇开，由你亲手挑出回应你的那几张。'
           : isShuffling
             ? '在心里默念你的问题'
-            : '洗牌后，由你亲手挑出每一张牌'}
+            : '洗牌后，由你亲手挑出每一张牌。'}
+        {onQuickDraw && !isShuffling && (
+          <>
+            {' '}
+            也可以直接
+            <button
+              type="button"
+              onClick={onQuickDraw}
+              disabled={disabled}
+              className="link-quiet ml-1"
+            >
+              {quickDrawLabel}
+            </button>
+            。
+          </>
+        )}
       </p>
     </div>
   );

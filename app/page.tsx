@@ -46,9 +46,18 @@ export default function OraclePage(): ReactElement {
   useEffect(() => {
     // 日期只在客户端取，避免服务端与浏览器跨零点时渲染不一致
     queueMicrotask(() => setToday(new Date()));
-    // 旧的 /reading 链接会带 ?mode=self 跳到这里
-    if (new URLSearchParams(window.location.search).get('mode') === 'self') {
-      queueMicrotask(() => setMode('self'));
+    const params = new URLSearchParams(window.location.search);
+    const nextMode = params.get('mode');
+    const prefill = params.get('q')?.trim();
+    if (nextMode === 'self' || prefill) {
+      queueMicrotask(() => {
+        if (nextMode === 'self') setMode('self');
+        if (prefill) {
+          setDraft(prefill);
+          setForceNewTopic(true);
+          setFocusSignal((n) => n + 1);
+        }
+      });
       window.history.replaceState(null, '', '/');
     }
   }, []);
@@ -74,18 +83,24 @@ export default function OraclePage(): ReactElement {
     (lastAgent?.status === 'ritual' && lastAgent.ritualStage !== 'proposal') ||
     Boolean(lastAgent?.followUps.some((fu) => fu.status === 'ritual'));
 
+  const isProposalPending =
+    lastMsg?.role === 'agent' &&
+    lastMsg.status === 'ritual' &&
+    lastMsg.ritualStage === 'proposal';
+
+  const canFollowUp =
+    !hasActiveDrawRitual &&
+    !isProposalPending &&
+    lastMsg?.role !== 'reader' &&
+    Boolean(lastAgent?.status === 'done' && lastAgent.spread && lastAgent.content);
+
   const intent: ComposerIntent = hasActiveDrawRitual
     ? 'blocked'
-    : lastMsg?.role === 'agent' &&
-        lastMsg.status === 'ritual' &&
-        lastMsg.ritualStage === 'proposal'
+    : isProposalPending
       ? 'proposal'
       : lastMsg?.role === 'reader'
         ? 'consult'
-        : lastAgent?.status === 'done' &&
-            lastAgent.spread &&
-            lastAgent.content &&
-            !forceNewTopic
+        : canFollowUp && !forceNewTopic
           ? 'follow-up'
           : 'new';
 
@@ -97,6 +112,20 @@ export default function OraclePage(): ReactElement {
     mode === 'oracle';
   const canSubmit =
     draft.trim().length > 0 && !isBusy && intent !== 'blocked' && (!needsApi || canUseApi);
+
+  const resetSession = (): void => {
+    setForceNewTopic(false);
+    setAutoShuffleId(null);
+    chat.reset();
+  };
+
+  const scrollToActiveRitual = (): void => {
+    const activeFu = lastAgent?.followUps.find((fu) => fu.status === 'ritual');
+    const targetId = activeFu ? `fu-${activeFu.id}` : lastAgent ? `a-${lastAgent.id}` : null;
+    if (targetId) {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   const handleSubmit = (): void => {
     const text = draft.trim();
@@ -357,13 +386,9 @@ export default function OraclePage(): ReactElement {
           </div>
           <button
             type="button"
-            onClick={() => {
-              setForceNewTopic(false);
-              setAutoShuffleId(null);
-              chat.reset();
-            }}
+            onClick={resetSession}
             disabled={isBusy}
-            className="btn btn-ghost h-9 shrink-0 text-sm"
+            className="link-quiet shrink-0 text-[13px]"
           >
             新的一页
           </button>
@@ -372,16 +397,25 @@ export default function OraclePage(): ReactElement {
         <div className="mt-8 flex flex-col gap-5">
           {messages.map((msg, index) => {
             if (msg.role === 'user') {
+              const startsNewRound = index > 0 && messages[index - 1]?.role === 'agent';
               return (
-                <div
-                  key={msg.id}
-                  id={`q-${msg.id}`}
-                  className={`anim-rise flex scroll-mt-28 items-start gap-3 ${index > 0 ? 'mt-10' : ''}`}
-                >
-                  <span className="voice-label mt-1">{hasReaderSession ? '你' : '问'}</span>
-                  <p className="whitespace-pre-wrap font-hand text-[19px] leading-relaxed text-voice md:text-xl">
-                    {msg.content}
-                  </p>
+                <div key={msg.id} className={index > 0 ? 'mt-8' : undefined}>
+                  {startsNewRound && (
+                    <div className="mb-8 flex items-center gap-3 text-xs tracking-[0.14em] text-ink-muted" aria-hidden>
+                      <span className="h-px flex-1 bg-line" />
+                      <span>新一轮</span>
+                      <span className="h-px flex-1 bg-line" />
+                    </div>
+                  )}
+                  <div
+                    id={`q-${msg.id}`}
+                    className="anim-rise flex scroll-mt-28 items-start gap-3"
+                  >
+                    <span className="voice-label mt-1">{hasReaderSession ? '你' : '问'}</span>
+                    <p className="whitespace-pre-wrap font-hand text-[19px] leading-relaxed text-voice md:text-xl">
+                      {msg.content}
+                    </p>
+                  </div>
                 </div>
               );
             }
@@ -440,39 +474,148 @@ export default function OraclePage(): ReactElement {
       </div>
 
       <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 border-t border-line bg-canvas/95 backdrop-blur-md md:bottom-0">
-        <div className="mx-auto max-w-3xl px-4 pb-3 pt-3 md:px-0 md:pb-4">
-          <Composer variant="dock" {...composerProps} />
-          <div className="mt-1.5 flex min-h-5 items-center justify-between gap-3 px-1 text-xs text-ink-muted">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span>
-                {intent === 'follow-up'
-                  ? '追问会接着这次的牌来回答；想问别的事，可开启新一轮或翻开新的一页。'
-                  : intent === 'blocked'
-                    ? '牌还没抽完。'
-                    : intent === 'proposal'
-                      ? '可直接点上方按钮开始抽牌，或继续向占卜师补充细节。'
-                      : intent === 'consult'
-                        ? '点上方气泡接着聊，或直接请占卜师定牌阵。'
-                        : ''}
-              </span>
-              {intent === 'follow-up' && !isBusy && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setForceNewTopic(true);
-                    setFocusSignal((n) => n + 1);
-                  }}
-                  className="link shrink-0"
-                >
-                  开启新一轮占卜
+        <div className="page-container py-3 md:pb-4">
+          <div className="mx-auto max-w-3xl">
+            <Composer variant="dock" {...composerProps} />
+            <div className="mt-1.5 flex min-h-5 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1 text-xs leading-relaxed text-ink-muted">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                {intent === 'follow-up' && (
+                  <>
+                    <span>追问会接着这次的牌回答；想问别的事，可</span>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setForceNewTopic(true);
+                        setFocusSignal((n) => n + 1);
+                      }}
+                      className="link shrink-0"
+                    >
+                      开启新一轮
+                    </button>
+                    <span>或</span>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={resetSession}
+                      className="link-quiet shrink-0"
+                    >
+                      翻开新的一页
+                    </button>
+                    <span>。</span>
+                  </>
+                )}
+
+                {intent === 'new' && (
+                  <>
+                    <span>
+                      {canFollowUp ? '正在开启新一轮' : '准备开始'} · {mode === 'oracle' ? '占卜师对坐' : '我自己抽'}
+                    </span>
+                    <span className="text-line-strong" aria-hidden>·</span>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setMode((prev) => (prev === 'oracle' ? 'self' : 'oracle'));
+                        setFocusSignal((n) => n + 1);
+                      }}
+                      className="link-quiet shrink-0"
+                    >
+                      {mode === 'oracle' ? '改由我自己抽' : '改和占卜师对坐'}
+                    </button>
+                    {canFollowUp && (
+                      <>
+                        <span className="text-line-strong" aria-hidden>·</span>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setForceNewTopic(false);
+                            setFocusSignal((n) => n + 1);
+                          }}
+                          className="link shrink-0"
+                        >
+                          回到追问
+                        </button>
+                      </>
+                    )}
+                    <span className="text-line-strong" aria-hidden>·</span>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={resetSession}
+                      className="link-quiet shrink-0"
+                    >
+                      翻开新的一页
+                    </button>
+                  </>
+                )}
+
+                {intent === 'consult' && (
+                  <>
+                    <span>继续说说你的想法，或</span>
+                    <button
+                      type="button"
+                      disabled={isBusy || !canUseApi}
+                      onClick={() => {
+                        if (canUseApi && !isBusy) {
+                          setForceNewTopic(false);
+                          setAutoShuffleId(null);
+                          void chat.requestSpreadProposal(config);
+                        }
+                      }}
+                      className="link shrink-0"
+                    >
+                      直接请占卜师定牌阵
+                    </button>
+                    <span>。</span>
+                  </>
+                )}
+
+                {intent === 'proposal' && lastMsg?.role === 'agent' && (
+                  <>
+                    <span>可直接</span>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => actions.acceptProposal(lastMsg.id)}
+                      className="link shrink-0"
+                    >
+                      开始洗牌抽牌
+                    </button>
+                    <span>、</span>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => actions.changeSpread(lastMsg.id)}
+                      className="link-quiet shrink-0"
+                    >
+                      换个牌阵
+                    </button>
+                    <span>，或在这里继续补充细节。</span>
+                  </>
+                )}
+
+                {intent === 'blocked' && (
+                  <>
+                    <span>这次的牌还没抽完，先完成牌桌上的步骤。</span>
+                    <button
+                      type="button"
+                      onClick={scrollToActiveRitual}
+                      className="link shrink-0"
+                    >
+                      回到牌桌
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {needsSetup && (
+                <button type="button" onClick={openSettings} className="link shrink-0">
+                  去配置 API
                 </button>
               )}
             </div>
-            {needsSetup && (
-              <button type="button" onClick={openSettings} className="link shrink-0">
-                配置 API
-              </button>
-            )}
           </div>
         </div>
       </div>
@@ -492,9 +635,14 @@ function TodayCard({ today }: { today: Date | null }): ReactElement {
 
   return (
     <section aria-labelledby="today-card-title">
-      <h2 id="today-card-title" className="kicker">
-        今日一牌
-      </h2>
+      <div className="flex items-baseline justify-between">
+        <h2 id="today-card-title" className="kicker">
+          今日一牌
+        </h2>
+        <Link href="/daily" className="link-quiet text-[13px]">
+          月历与解读
+        </Link>
+      </div>
       {draw ? (
         <Link href="/daily" className="group mt-4 flex gap-4">
           <CardPlate
@@ -544,7 +692,7 @@ function RecentEntries(): ReactElement {
           最近的手札
         </h2>
         {readings && readings.length > 0 && (
-          <Link href="/history" className="text-[13px] text-ink-muted hover:text-accent">
+          <Link href="/history" className="link-quiet text-[13px]">
             全部
           </Link>
         )}
