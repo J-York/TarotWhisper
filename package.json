@@ -30,5 +30,6 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^4.1.7"
-  }
+  },
+  "license": "SEE LICENSE IN LICENSE"
 }
