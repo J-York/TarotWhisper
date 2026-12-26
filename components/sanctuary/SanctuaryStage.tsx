@@ -40,6 +40,11 @@ export function SanctuaryStage({ mood }: SanctuaryStageProps): ReactElement {
     const sync = () => {
       for (const video of [idleVideoRef.current, readingVideoRef.current]) {
         if (!video) continue;
+        video.defaultMuted = true;
+        video.muted = true;
+        video.setAttribute('muted', '');
+        video.setAttribute('playsinline', '');
+        video.setAttribute('webkit-playsinline', '');
         if (mq.matches) {
           video.pause();
         } else {
@@ -48,8 +53,15 @@ export function SanctuaryStage({ mood }: SanctuaryStageProps): ReactElement {
       }
     };
     sync();
+    const unlock = () => sync();
     mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
+    window.addEventListener('touchstart', unlock, { passive: true, once: true });
+    window.addEventListener('pointerdown', unlock, { passive: true, once: true });
+    return () => {
+      mq.removeEventListener('change', sync);
+      window.removeEventListener('touchstart', unlock);
+      window.removeEventListener('pointerdown', unlock);
+    };
   }, []);
 
   return (
@@ -73,7 +85,7 @@ export function SanctuaryStage({ mood }: SanctuaryStageProps): ReactElement {
         <video
           ref={idleVideoRef}
           className="sanctuary-stage-video is-visible"
-          src="/sanctuary/reader-idle.mp4"
+          src="/sanctuary/reader-idle.mp4?v=2"
           poster="/sanctuary/reader-idle.webp"
           autoPlay
           loop
@@ -85,7 +97,7 @@ export function SanctuaryStage({ mood }: SanctuaryStageProps): ReactElement {
         <video
           ref={readingVideoRef}
           className={`sanctuary-stage-video ${reading ? 'is-visible' : ''}`}
-          src="/sanctuary/reader-reading.mp4"
+          src="/sanctuary/reader-reading.mp4?v=2"
           poster="/sanctuary/reader-reading.webp"
           autoPlay
           loop
