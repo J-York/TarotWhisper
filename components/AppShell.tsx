@@ -77,10 +77,14 @@ export function AppShell({ children }: { children: ReactNode }): ReactElement {
   const openSettings = useCallback(() => setShowSettings(true), []);
   const contextValue = useMemo<SettingsDialogApi>(() => ({ openSettings }), [openSettings]);
   const needsSetup = isLoaded && !canUseApi;
+  // 沉浸式占卜页自带极简浮层控件，不渲染全站页眉与移动端底部导航
+  const immersive = pathname === '/sanctuary' || pathname.startsWith('/sanctuary/');
 
   return (
     <SettingsDialogContext.Provider value={contextValue}>
       <div className="flex min-h-dvh flex-col">
+        {!immersive && (
+        <>
         <header className="sticky top-0 z-40 bg-canvas/90 backdrop-blur-md">
           <div className="page-container flex h-16 items-center justify-between gap-6">
             <Link href="/" className="flex items-center gap-3" aria-label="神秘塔罗 · 首页">
@@ -132,9 +136,14 @@ export function AppShell({ children }: { children: ReactNode }): ReactElement {
           <div className="rule-double" />
         </header>
 
+        </>
+        )}
+
         <div className="flex-1">{children}</div>
 
         {/* 移动端底部导航 */}
+        {!immersive && (
+        <>
         <nav
           className="fixed inset-x-0 bottom-0 z-40 border-t border-line-strong bg-canvas/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
           aria-label="主导航"
@@ -159,6 +168,8 @@ export function AppShell({ children }: { children: ReactNode }): ReactElement {
           </div>
         </nav>
         <div className="h-[calc(4rem+env(safe-area-inset-bottom))] md:hidden" aria-hidden />
+        </>
+        )}
       </div>
 
       <ApiSettings
