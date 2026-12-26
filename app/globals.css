@@ -1307,7 +1307,7 @@
 .sanctuary-stage-frame {
   position: absolute;
   inset: 0;
-  animation: sanctuary-breathe 9s var(--ease-in-out) infinite;
+  /* 视频里角色已经在轻轻呼吸，这里不再叠加缩放，避免双重晃动 */
   transform-origin: 50% 30%;
 }
 .sanctuary-stage-img {
@@ -1321,6 +1321,20 @@
   transition: opacity 1100ms var(--ease-in-out);
 }
 .sanctuary-stage-img.is-visible { opacity: 1; }
+
+.sanctuary-stage-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 0%;
+  opacity: 0;
+  transition: opacity 1100ms var(--ease-in-out);
+  pointer-events: none;
+}
+/* 待机视频一直垫在下面，读牌视频在上层淡入淡出，交叉时不会透出底图 */
+.sanctuary-stage-video.is-visible { opacity: 1; }
 
 /* 窄屏竖屏：立绘按宽度铺开，靠上放置，脸部完整可见 */
 @media (max-aspect-ratio: 4 / 5) {
@@ -1514,6 +1528,7 @@
   .sanctuary-pill-dot { animation: none !important; }
   .sanctuary-dust { display: none; }
   .sanctuary-stage-img { transition: none; }
+  .sanctuary-stage-video { display: none; }
   .sanctuary-chip { transition: none; }
   .sanctuary-chip:hover:not(:disabled) { transform: none; }
 }

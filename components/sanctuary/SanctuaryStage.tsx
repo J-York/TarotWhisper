@@ -1,6 +1,6 @@
 'use client';
 
-import type { CSSProperties, ReactElement } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactElement } from 'react';
 
 import type { ReaderMood } from '@/components/ReaderPresence';
 
@@ -8,7 +8,7 @@ interface SanctuaryStageProps {
   mood: ReaderMood;
 }
 
-/** 固定的尘埃位置，避免服务端与客户端随机数不一致 */
+/** 固定的星星位置，避免服务端与客户端随机数不一致 */
 const STARS: { left: number; top: number; size: number; delay: number; duration: number }[] = [
   { left: 5, top: 12, size: 7, delay: 0, duration: 3.4 },
   { left: 12, top: 30, size: 5, delay: 1.2, duration: 4.1 },
@@ -32,6 +32,25 @@ function isReadingPose(mood: ReaderMood): boolean {
 /** 沉浸舞台：星灯小屋里坐在桌对面的可爱占卜师，随对话阶段切换神态 */
 export function SanctuaryStage({ mood }: SanctuaryStageProps): ReactElement {
   const reading = isReadingPose(mood);
+  const idleVideoRef = useRef<HTMLVideoElement>(null);
+  const readingVideoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => {
+      for (const video of [idleVideoRef.current, readingVideoRef.current]) {
+        if (!video) continue;
+        if (mq.matches) {
+          video.pause();
+        } else {
+          void video.play().catch(() => {});
+        }
+      }
+    };
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   return (
     <div className="sanctuary-stage" aria-hidden>
@@ -50,6 +69,30 @@ export function SanctuaryStage({ mood }: SanctuaryStageProps): ReactElement {
           alt=""
           decoding="async"
           className={`sanctuary-stage-img ${reading ? 'is-visible' : ''}`}
+        />
+        <video
+          ref={idleVideoRef}
+          className="sanctuary-stage-video is-visible"
+          src="/sanctuary/reader-idle.mp4"
+          poster="/sanctuary/reader-idle.webp"
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="auto"
+          aria-hidden="true"
+        />
+        <video
+          ref={readingVideoRef}
+          className={`sanctuary-stage-video ${reading ? 'is-visible' : ''}`}
+          src="/sanctuary/reader-reading.mp4"
+          poster="/sanctuary/reader-reading.webp"
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="auto"
+          aria-hidden="true"
         />
       </div>
       <div className="sanctuary-candle" />
