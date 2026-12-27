@@ -267,12 +267,12 @@ export default function SanctuaryPage(): ReactElement {
     focusSignal,
   };
 
-  return (
-    <div className="sanctuary-scope relative isolate flex h-[100dvh] flex-col overflow-hidden">
-      <SanctuaryStage mood={isEmpty ? 'idle' : readerMood} />
+  const stageStatus = isEmpty ? '星灯点亮中' : readerStatusText;
 
+  return (
+    <div className="sanctuary-page flex h-[100dvh] flex-col overflow-hidden bg-canvas text-ink">
       <SanctuaryTopBar
-        statusText={isEmpty ? '星灯点亮中' : readerStatusText}
+        statusText={stageStatus}
         showNewSession={!isEmpty && isHydrated}
         newSessionDisabled={isBusy}
         needsSetup={needsSetup}
@@ -280,86 +280,76 @@ export default function SanctuaryPage(): ReactElement {
         onOpenSettings={openSettings}
       />
 
-      <main id="main-content" className="relative z-10 flex min-h-0 flex-1 flex-col">
-        {!isHydrated ? (
-          <div className="flex flex-1 items-end justify-center px-4 pb-10" aria-busy>
-            <div className="sanctuary-glass w-full max-w-2xl space-y-3 p-6">
-              <div className="skeleton h-4 w-40" />
-              <div className="skeleton h-8 w-72 max-w-full" />
+      <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(380px,45%)_1fr]">
+        <aside className="sanctuary-stage-col shrink-0 px-3 pb-2 pt-2 lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:justify-center lg:px-6 lg:py-6">
+          <figure className="sanctuary-plate mx-auto w-full">
+            <SanctuaryStage mood={isEmpty ? 'idle' : readerMood} />
+          </figure>
+          <p className="sanctuary-caption mt-3 hidden text-center lg:block">{stageStatus}</p>
+        </aside>
+
+        <main id="main-content" className="flex min-h-0 flex-1 flex-col border-line lg:border-l">
+          {!isHydrated ? (
+            <div className="flex min-h-0 flex-1 items-start px-4 py-6" aria-busy>
+              <div className="sanctuary-note w-full max-w-2xl space-y-3 p-6">
+                <div className="skeleton h-4 w-40" />
+                <div className="skeleton h-8 w-72 max-w-full" />
+              </div>
             </div>
-          </div>
-        ) : isEmpty ? (
-          /* ─── 开场：占卜师坐在对面，等你开口 ─── */
-          <div className="flex min-h-0 flex-1 flex-col justify-end overflow-y-auto px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-20">
-            <section className="anim-rise mx-auto flex w-full max-w-2xl flex-col items-center text-center">
-              <p className="text-xs tracking-[0.28em] text-accent/90">
-                {today ? dateLine(today) : opening.timeLabel}
-              </p>
-              <h1 className="sanctuary-greeting mt-3">欢迎光临呀，坐下来聊聊吧～今晚想聊点什么？</h1>
-              <p className="mt-3 max-w-lg font-hand text-[16px] leading-relaxed text-ink-soft md:text-[17px]">
-                {mode === 'oracle'
-                  ? opening.subtext
-                  : '你来挑牌阵、亲手洗牌抽牌，抽完后我再慢慢帮你看牌呀。'}
-              </p>
-
-              <div className="mt-5 flex flex-wrap justify-center gap-2" role="group" aria-label="可以从这些话题开始">
-                {WHISPER_TOPICS.map((topic) => (
-                  <button
-                    key={topic.label}
-                    type="button"
-                    disabled={isBusy}
-                    className="sanctuary-chip"
-                    onClick={() => startTopic(topic.question)}
-                  >
-                    {topic.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="mt-5 w-full text-left">
-                <Composer variant="dock" {...composerProps} />
-                <div className="mt-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-ink-muted">
-                  <span>{mode === 'oracle' ? '先和占卜师面对面聊聊' : '由你亲手抽牌'}</span>
-                  <span className="text-line-strong" aria-hidden>·</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode((prev) => (prev === 'oracle' ? 'self' : 'oracle'));
-                      setFocusSignal((n) => n + 1);
-                    }}
-                    className="link-quiet"
-                  >
-                    {mode === 'oracle' ? '改由我自己抽' : '改和占卜师对坐'}
-                  </button>
-                </div>
-              </div>
-
-              {needsSetup && (
-                <div className="sanctuary-glass mt-4 flex w-full flex-wrap items-center justify-center gap-x-3 gap-y-2 px-4 py-3 text-sm text-ink-soft">
-                  <span>
-                    还没有配置模型 API。
-                    {mode === 'self' ? '可以先亲手抽牌，解读前再配置。' : '占卜师需要它才能与你对话。'}
-                  </span>
-                  <button type="button" onClick={openSettings} className="link">
-                    去配置
-                  </button>
-                  {mode === 'oracle' && (
-                    <button type="button" onClick={() => setMode('self')} className="link-quiet">
-                      先自己抽牌
-                    </button>
-                  )}
-                </div>
-              )}
-            </section>
-          </div>
-        ) : (
-          /* ─── 对话中：上方留出占卜师，下方桌面上展开对话与牌阵 ─── */
-          <>
+          ) : isEmpty ? (
             <div
               ref={scrollBox}
-              className="sanctuary-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-[34dvh] sm:px-5 md:pt-[40dvh]"
+              className="sanctuary-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6"
             >
-              <div className="mx-auto flex max-w-3xl flex-col gap-4 pb-4 pt-4">
+              <section className="anim-rise mx-auto flex w-full max-w-2xl flex-col items-center text-center">
+                <p className="text-xs tracking-[0.28em] text-accent">
+                  {today ? dateLine(today) : opening.timeLabel}
+                </p>
+                <h1 className="sanctuary-greeting mt-3">欢迎光临呀，坐下来聊聊吧～今晚想聊点什么？</h1>
+                <p className="mt-3 max-w-lg font-hand text-[16px] leading-relaxed text-ink-soft md:text-[17px]">
+                  {mode === 'oracle'
+                    ? opening.subtext
+                    : '你来挑牌阵、亲手洗牌抽牌，抽完后我再慢慢帮你看牌呀。'}
+                </p>
+
+                <div className="mt-5 flex flex-wrap justify-center gap-2" role="group" aria-label="可以从这些话题开始">
+                  {WHISPER_TOPICS.map((topic) => (
+                    <button
+                      key={topic.label}
+                      type="button"
+                      disabled={isBusy}
+                      className="sanctuary-chip"
+                      onClick={() => startTopic(topic.question)}
+                    >
+                      {topic.label}
+                    </button>
+                  ))}
+                </div>
+
+                {needsSetup && (
+                  <div className="sanctuary-note mt-5 flex w-full flex-wrap items-center justify-center gap-x-3 gap-y-2 px-4 py-3 text-sm text-ink-soft">
+                    <span>
+                      还没有配置模型 API。
+                      {mode === 'self' ? '可以先亲手抽牌，解读前再配置。' : '占卜师需要它才能与你对话。'}
+                    </span>
+                    <button type="button" onClick={openSettings} className="link">
+                      去配置
+                    </button>
+                    {mode === 'oracle' && (
+                      <button type="button" onClick={() => setMode('self')} className="link-quiet">
+                        先自己抽牌
+                      </button>
+                    )}
+                  </div>
+                )}
+              </section>
+            </div>
+          ) : (
+            <div
+              ref={scrollBox}
+              className="sanctuary-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-5"
+            >
+              <div className="mx-auto flex max-w-3xl flex-col gap-4 pb-4">
                 {messages.map((msg, index) => {
                   if (msg.role === 'user') {
                     const startsNewRound = index > 0 && messages[index - 1]?.role === 'agent';
@@ -439,8 +429,10 @@ export default function SanctuaryPage(): ReactElement {
                 })}
               </div>
             </div>
+          )}
 
-            <div className="relative z-20 shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-5">
+          {isHydrated && (
+            <div className="shrink-0 border-t border-line bg-canvas px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-5">
               <div className="mx-auto max-w-3xl">
                 <Composer variant="dock" {...composerProps} />
                 <div className="mt-1.5 flex min-h-5 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1 text-xs leading-relaxed text-ink-muted">
@@ -562,9 +554,9 @@ export default function SanctuaryPage(): ReactElement {
                 </div>
               </div>
             </div>
-          </>
-        )}
-      </main>
+          )}
+        </main>
+      </div>
     </div>
   );
 }

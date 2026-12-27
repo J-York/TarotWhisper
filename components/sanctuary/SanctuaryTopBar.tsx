@@ -12,7 +12,7 @@ interface SanctuaryTopBarProps {
   onOpenSettings: () => void;
 }
 
-/** 极简浮层顶栏：回到经典视图、占卜师状态、新起一局、API 配置 */
+/** 纸本手札顶栏：回到经典视图、占卜师状态、新起一局、API 配置 */
 export function SanctuaryTopBar({
   statusText,
   showNewSession,
@@ -22,10 +22,10 @@ export function SanctuaryTopBar({
   onOpenSettings,
 }: SanctuaryTopBarProps): ReactElement {
   return (
-    <header className="pointer-events-none fixed inset-x-0 top-0 z-30 px-3 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-5">
+    <header className="sanctuary-topbar shrink-0 border-b border-line bg-canvas px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-5">
       <div className="flex items-center justify-between gap-2">
-        <div className="pointer-events-auto flex items-center gap-1">
-          <Link href="/" className="sanctuary-topbtn" aria-label="回到经典视图">
+        <div className="flex items-center gap-1">
+          <Link href="/" className="sanctuary-topbtn whitespace-nowrap" aria-label="回到经典视图">
             <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="M15 5l-7 7 7 7" />
             </svg>
@@ -33,12 +33,12 @@ export function SanctuaryTopBar({
           </Link>
         </div>
 
-        <p className="sanctuary-pill pointer-events-auto max-w-[46vw] truncate" role="status" aria-live="polite">
+        <p className="sanctuary-pill max-w-[42vw] truncate" role="status" aria-live="polite">
           <span className="sanctuary-pill-dot" aria-hidden />
           <span className="truncate">{statusText}</span>
         </p>
 
-        <div className="pointer-events-auto flex items-center gap-0.5 sm:gap-1">
+        <div className="flex items-center gap-0.5 sm:gap-1">
           {showNewSession && (
             <button
               type="button"
