@@ -40,6 +40,7 @@ interface OracleLetterProps {
   canUseApi: boolean;
   autoShuffle?: boolean;
   actions: OracleLetterActions;
+  onResumeDraw?: () => void;
 }
 
 /** 牌到达后依次翻开；挂载时已经在场的牌直接显示，不重播 */
@@ -97,6 +98,7 @@ export function OracleLetter({
   canUseApi,
   autoShuffle = false,
   actions,
+  onResumeDraw,
 }: OracleLetterProps): ReactElement {
   const { id, mode, status, spread, drawnCards } = message;
   const isRitual = status === 'ritual';
@@ -232,7 +234,9 @@ export function OracleLetter({
       )}
 
       {isRitual && (message.ritualStage === 'spread' || message.ritualStage === 'shuffle' || !spread) && (
-        <RitualDeckSection
+        onResumeDraw ? (
+          <Section><button className="link" onClick={onResumeDraw}>回到牌桌继续</button></Section>
+        ) : <RitualDeckSection
           message={message}
           isBusy={isBusy}
           canUseApi={canUseApi}
@@ -343,6 +347,7 @@ export function OracleLetter({
           key={fu.id}
           agent={message}
           followUp={fu}
+          onResumeDraw={onResumeDraw}
           isBusy={isBusy}
           canUseApi={canUseApi}
           actions={actions}
@@ -440,6 +445,7 @@ interface FollowUpSectionProps {
   isBusy: boolean;
   canUseApi: boolean;
   actions: OracleLetterActions;
+  onResumeDraw?: () => void;
 }
 
 function FollowUpSection({
@@ -448,6 +454,7 @@ function FollowUpSection({
   isBusy,
   canUseApi,
   actions,
+  onResumeDraw,
 }: FollowUpSectionProps): ReactElement {
   const isRitual = fu.status === 'ritual';
   const isRevealRitual = isRitual && fu.ritualStage === 'reveal' && fu.additionalCards.length > 0;
@@ -503,7 +510,9 @@ function FollowUpSection({
       )}
 
       {isRitual && fu.ritualStage === 'shuffle' && supplementaryPositions.length > 0 && (
-        <div className="mt-6">
+        onResumeDraw ? (
+          <button className="link mt-4" onClick={onResumeDraw}>回到牌桌补牌</button>
+        ) : <div className="mt-6">
           <CardDeck
             compact
             readerMode={agent.mode === 'oracle'}

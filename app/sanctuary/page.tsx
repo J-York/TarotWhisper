@@ -1,182 +1,139 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 
 import { useSettingsDialog } from '@/components/AppShell';
 import { Composer, type ComposerIntent } from '@/components/Composer';
 import { OracleLetter, type OracleLetterActions } from '@/components/OracleLetter';
 import { ReaderDialogue } from '@/components/ReaderDialogue';
-import type { ReaderMood } from '@/components/ReaderPresence';
+import { SanctuaryOpening } from '@/components/sanctuary/SanctuaryOpening';
 import { SanctuaryStage } from '@/components/sanctuary/SanctuaryStage';
+import { SanctuaryTable } from '@/components/sanctuary/SanctuaryTable';
 import { SanctuaryTopBar } from '@/components/sanctuary/SanctuaryTopBar';
-import {
-  useAgentChat,
-  type AgentMessage,
-  type DrawMode,
-  type ReaderMessage,
-} from '@/hooks/useAgentChat';
+import { SpokenTurn } from '@/components/sanctuary/SpokenTurn';
+import { useAgentChat, type DrawMode } from '@/hooks/useAgentChat';
 import { useApiConfig } from '@/hooks/useApiConfig';
-import type { ChatMessage } from '@/hooks/useAgentChat';
+import './sanctuary.css';
 
-/** 开场时桌面上的四句轻声话题 */
-const WHISPER_TOPICS = [
-  { label: '工作', question: '最近的工作状态，我该怎么调整？' },
-  { label: '关系', question: '我和 Ta 的关系接下来会怎样发展？' },
-  { label: '抉择', question: '眼前有两个选择，我该怎么决定？' },
-  { label: '今日', question: '今天有什么需要特别留意的？' },
-];
-
-function plainLine(text: string): string {
-  return text
-    .replace(/<(think|thinking)>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(think|thinking)>[\s\S]*$/gi, '')
-    .replace(/<\/(think|thinking)>/gi, '')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/[#*_>`~]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-/** 底部对白卡只取此刻这一句，完整往来留在手札里 */
-function currentUtterance(messages: ChatMessage[]): { question: string; spoken: string } {
-  const lastUser = messages.findLast((m) => m.role === 'user');
-  const question = lastUser && lastUser.role === 'user' ? lastUser.content : '';
-  const last = messages.at(-1);
-  if (!last) return { question: '', spoken: '' };
-  if (last.role === 'user') {
-    return { question: last.content, spoken: '我在听，你慢慢说。' };
-  }
-  if (last.role === 'reader') {
-    const spoken = plainLine(last.content) || (last.status === 'running' ? '让我想一想……' : last.error || '我在听。');
-    return { question, spoken };
-  }
-  const followUp = last.followUps.at(-1);
-  if (followUp) {
-    const spoken =
-      plainLine(followUp.interpretation) ||
-      (followUp.status === 'running'
-        ? '正在接着这次的牌往下看……'
-        : followUp.status === 'ritual'
-          ? '补充的牌还在桌上，打开手札就能继续。'
-          : followUp.error || '这一问我记下了。');
-    return { question: followUp.question || question, spoken };
-  }
-  if (last.status === 'ritual' && last.ritualStage === 'proposal') {
-    const spread = last.spread ? `「${last.spread.nameCn}」` : '一副牌阵';
-    const reason = plainLine(last.spreadReason);
-    return { question, spoken: reason || `我帮你挑了${spread}。要不要就用它？` };
-  }
-  if (last.status === 'ritual') {
-    return { question, spoken: '牌桌已经摆好了，打开手札，我们一起把牌抽出来。' };
-  }
-  const spoken =
-    plainLine(last.content) ||
-    (last.status === 'running' ? '正在为你看牌……' : last.error || '牌已经在桌上了。');
-  return { question, spoken };
-}
-
-/** 圣所 · 沉浸式当面占卜。复用首页同一套对话状态机与本地会话。 */
 export default function SanctuaryPage(): ReactElement {
-  const chat = useAgentChat();
+  const chat = useAgentChat({ faceToFace: true });
   const { messages, isHydrated, isRunning } = chat;
   const { config, isLoaded, canUseApi } = useApiConfig();
   const { openSettings } = useSettingsDialog();
-
   const [draft, setDraft] = useState('');
-  const [mode, setMode] = useState<DrawMode>('oracle');
+  const [preferredMode, setMode] = useState<DrawMode>('oracle');
   const [focusSignal, setFocusSignal] = useState(0);
   const [autoShuffleId, setAutoShuffleId] = useState<string | null>(null);
-  const [forceNewTopic, setForceNewTopic] = useState(false);
+  const [journalOpen, setJournalOpen] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const closeJournal = useRef<HTMLButtonElement>(null);
+  const scene = useRef<HTMLElement>(null);
 
-  const lastMsg = messages.at(-1);
-  const lastAgent = useMemo(
-    () => messages.findLast((m): m is AgentMessage => m.role === 'agent'),
-    [messages],
-  );
-  const lastReader = useMemo(
-    () => messages.findLast((m): m is ReaderMessage => m.role === 'reader'),
-    [messages],
-  );
+  const needsSetup = isLoaded && !canUseApi;
+  const mode = needsSetup ? 'self' : preferredMode;
+  const last = messages.at(-1);
+  const agent = last?.role === 'agent' ? last : undefined;
+  const follow = agent?.followUps.at(-1);
+  const proposal = agent?.status === 'ritual' && agent.ritualStage === 'proposal';
+  // 选阵结果紧跟在司牌者回复之后，保留刚才说到的位置。
+  const reply = proposal ? messages.at(-2) : last;
+  const reader = reply?.role === 'reader' ? reply : undefined;
+  const turn = follow ?? reader ?? agent;
+  const isBusy = isRunning || turn?.status === 'running';
+  const inRitual = !proposal && (follow ?? agent)?.status === 'ritual';
+  const intent: ComposerIntent = inRitual ? 'blocked'
+    : proposal ? 'proposal'
+    : reader ? 'consult'
+    : agent?.status === 'done' && agent.spread && agent.content ? 'follow-up' : 'new';
+  const canSubmit = Boolean(draft.trim()) && !isBusy && !inRitual &&
+    (canUseApi || (intent === 'new' && mode === 'self'));
+  const lastQuestion = follow?.question ?? messages.findLast((m) => m.role === 'user')?.content;
+  const cards = agent && !inRitual ? [...agent.drawnCards, ...(follow?.additionalCards ?? [])] : [];
+  const text = follow?.interpretation ?? reader?.content ?? (proposal ? agent.spreadReason : agent?.content) ?? '';
+  const mood = typing ? 'listening' : proposal ? 'proposing' : inRitual ? 'ritual'
+    : cards.length ? 'reading' : isBusy ? 'listening' : 'idle';
+  const waiting = turn?.retry ? `正在重新连接（${turn.retry.attempt} / ${turn.retry.max}）`
+    : turn?.status === 'error' ? '刚才断开了，我们再试一次好吗？'
+    : proposal ? '这副牌阵，你觉得合适吗？'
+    : isBusy && cards.length ? '让我看看，牌和牌之间有什么联系……'
+    : isBusy ? '我在听……' : '慢慢说，我在听。';
 
-  const isBusy =
-    isRunning ||
-    lastReader?.status === 'running' ||
-    lastAgent?.status === 'running' ||
-    Boolean(lastAgent?.followUps.some((fu) => fu.status === 'running'));
-
-  const hasActiveDrawRitual =
-    (lastAgent?.status === 'ritual' && lastAgent.ritualStage !== 'proposal') ||
-    Boolean(lastAgent?.followUps.some((fu) => fu.status === 'ritual'));
-
-  const isProposalPending =
-    lastMsg?.role === 'agent' &&
-    lastMsg.status === 'ritual' &&
-    lastMsg.ritualStage === 'proposal';
-
-  const canFollowUp =
-    !hasActiveDrawRitual &&
-    !isProposalPending &&
-    lastMsg?.role !== 'reader' &&
-    Boolean(lastAgent?.status === 'done' && lastAgent.spread && lastAgent.content);
-
-  const intent: ComposerIntent = hasActiveDrawRitual
-    ? 'blocked'
-    : isProposalPending
-      ? 'proposal'
-      : lastMsg?.role === 'reader'
-        ? 'consult'
-        : canFollowUp && !forceNewTopic
-          ? 'follow-up'
-          : 'new';
-
-  const needsApi =
-    intent === 'follow-up' ||
-    intent === 'consult' ||
-    intent === 'proposal' ||
-    mode === 'oracle';
-  const canSubmit =
-    draft.trim().length > 0 && !isBusy && intent !== 'blocked' && (!needsApi || canUseApi);
-
-  const resetSession = (): void => {
-    setForceNewTopic(false);
-    setAutoShuffleId(null);
-    setMode('oracle');
-    chat.reset();
-  };
-
-  const scrollBox = useRef<HTMLDivElement>(null);
-  const handleSubmit = (): void => {
-    const text = draft.trim();
-    if (!canSubmit) return;
-    setForceNewTopic(false);
-    setAutoShuffleId(null);
-    if (intent === 'follow-up') void chat.askFollowUp(text, config);
-    else if (intent === 'consult' || intent === 'proposal') void chat.sendConsultation(text, config);
-    else if (mode === 'self') chat.startRitual(text);
-    else void chat.sendConsultation(text, config);
-    setDraft('');
-  };
-
-  const startTopic = (question: string): void => {
-    if (isBusy) return;
-    if (canUseApi && mode === 'oracle') {
-      setForceNewTopic(false);
-      setAutoShuffleId(null);
-      void chat.sendConsultation(question, config);
-    } else {
-      setDraft(question);
-      setFocusSignal((n) => n + 1);
+  // 移动键盘弹出时，视觉视口可能比 100dvh 矮。
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const el = scene.current;
+    if (!viewport || !el) return;
+    function fit() {
+      if (!viewport || !el || viewport.scale !== 1) return;
+      el.style.height = `${viewport.height}px`;
+      el.style.top = `${viewport.offsetTop}px`;
     }
-  };
+    fit();
+    viewport.addEventListener('resize', fit);
+    viewport.addEventListener('scroll', fit);
+    return () => {
+      viewport.removeEventListener('resize', fit);
+      viewport.removeEventListener('scroll', fit);
+    };
+  }, []);
+
+  const journalTarget = follow ? `fu-${follow.id}` : agent ? `a-${agent.id}`
+    : reader ? `r-${reader.id}` : last ? `q-${last.id}` : '';
+  useEffect(() => {
+    if (!journalOpen) return;
+    const opener = document.activeElement;
+    closeJournal.current?.focus();
+    document.getElementById(journalTarget)?.scrollIntoView({ block: 'start' });
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setJournalOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+    };
+  }, [journalOpen, journalTarget]);
+
+  function prepare(question: string) {
+    setDraft(question);
+    setFocusSignal((n) => n + 1);
+  }
+
+  function submit(question: string) {
+    if (isBusy || inRitual || !question) return;
+    setJournalOpen(false);
+    setAutoShuffleId(null);
+    if (intent === 'new' && mode === 'self') chat.startRitual(question);
+    else if (!canUseApi) return openSettings();
+    else if (intent === 'follow-up') void chat.askFollowUp(question, config);
+    else void chat.sendConsultation(question, config);
+    setTyping(false);
+    setDraft('');
+  }
+
+  function propose() {
+    if (!canUseApi || isBusy) return;
+    setJournalOpen(false);
+    void chat.requestSpreadProposal(config);
+  }
+
+  function retry() {
+    if (!canUseApi) return openSettings();
+    if (reader) void chat.retryReaderMessage(reader.id, config);
+    else if (agent && follow) void chat.regenerateFollowUp(agent.id, follow.id, config);
+    else if (agent) void chat.regenerateAgentMessage(agent.id, config);
+  }
 
   const actions: OracleLetterActions = {
     regenerate: (agentId) => chat.regenerateAgentMessage(agentId, config),
     regenerateFollowUp: (agentId, followUpId) => chat.regenerateFollowUp(agentId, followUpId, config),
     acceptProposal: (agentId) => {
+      setJournalOpen(false);
       setAutoShuffleId(agentId);
       chat.acceptSpreadProposal(agentId);
     },
     changeSpread: (agentId) => {
+      setJournalOpen(false);
       setAutoShuffleId((prev) => (prev === agentId ? null : prev));
       chat.changeProposedSpread(agentId);
     },
@@ -199,305 +156,128 @@ export default function SanctuaryPage(): ReactElement {
     openSettings,
   };
 
-  const lastUserId = messages.findLast((m) => m.role === 'user')?.id;
-  const scrollTarget = useMemo(() => {
-    if (!lastMsg) return undefined;
-    if (lastMsg.role === 'user') return `q-${lastMsg.id}`;
-    if (lastMsg.role === 'reader') return `r-${lastMsg.id}`;
-    const latestFollowUp = lastMsg.followUps.at(-1);
-    if (latestFollowUp) return `fu-${latestFollowUp.id}`;
-    if (
-      (lastMsg.status === 'ritual' && lastMsg.ritualStage === 'proposal') ||
-      Boolean(lastMsg.consultationContext)
-    ) {
-      return `a-${lastMsg.id}`;
-    }
-    return lastUserId ? `q-${lastUserId}` : `a-${lastMsg.id}`;
-  }, [lastMsg, lastUserId]);
-
-  const scrolledTo = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (!scrollTarget) return;
-    if (scrolledTo.current === scrollTarget) return;
-    const first = scrolledTo.current === undefined;
-    scrolledTo.current = scrollTarget;
-    const el = document.getElementById(scrollTarget);
-    if (!el) return;
-    // 首次载入历史对话时直接定位，之后平滑滚动
-    el.scrollIntoView({ behavior: first ? 'auto' : 'smooth', block: 'start' });
-  }, [scrollTarget, isHydrated]);
-
-  const { mood: readerMood, statusText: readerStatusText } = useMemo((): {
-    mood: ReaderMood;
-    statusText: string;
-  } => {
-    if (
-      lastReader?.status === 'running' ||
-      (lastAgent?.status === 'running' && !lastAgent.spread)
-    ) {
-      return {
-        mood: 'listening',
-        statusText: lastAgent?.status === 'running' && !lastAgent.spread ? '在帮你挑牌阵' : '认真听你说',
-      };
-    }
-    if (lastAgent?.status === 'ritual' && lastAgent.ritualStage === 'proposal') {
-      return {
-        mood: 'proposing',
-        statusText: lastAgent.spread ? `帮你挑好了「${lastAgent.spread.nameCn}」` : '挑一副合适的牌阵',
-      };
-    }
-    if (hasActiveDrawRitual) {
-      const stage = lastAgent?.status === 'ritual' ? lastAgent.ritualStage : null;
-      const statusText =
-        stage === 'spread'
-          ? '等你挑牌阵'
-          : stage === 'shuffle'
-            ? '等你来抽牌'
-            : stage === 'reveal'
-              ? '等你来翻牌'
-              : '等你抽补充牌';
-      return { mood: 'ritual', statusText };
-    }
-    if (
-      lastAgent?.status === 'running' ||
-      Boolean(lastAgent?.followUps.some((fu) => fu.status === 'running'))
-    ) {
-      return { mood: 'reading', statusText: '正在为你看牌' };
-    }
-    return {
-      mood: 'idle',
-      statusText: lastMsg?.role === 'reader' ? '等你慢慢说' : '星灯点亮中',
-    };
-  }, [lastReader, lastAgent, hasActiveDrawRitual, lastMsg]);
-
-  const hasReaderSession = useMemo(
-    () =>
-      mode === 'oracle' ||
-      messages.some((m) => m.role === 'reader' || (m.role === 'agent' && m.mode === 'oracle')),
-    [mode, messages],
-  );
-
-  const needsSetup = isLoaded && !canUseApi;
-  const isEmpty = messages.length === 0;
-
-  const composerProps = {
-    value: draft,
-    onChange: setDraft,
-    onSubmit: handleSubmit,
-    onStop: chat.cancel,
-    intent,
-    mode,
-    onModeChange: setMode,
-    canSubmit,
-    isRunning,
-    isBusy,
-    focusSignal,
-  };
-
-  const stageStatus = isEmpty ? '星灯点亮中' : readerStatusText;
-
-  const [journalManual, setJournalManual] = useState(false);
-  const [dismissedRitualId, setDismissedRitualId] = useState<string | null>(null);
-  const activeRitualId = hasActiveDrawRitual
-    ? (lastAgent?.followUps.find((fu) => fu.status === 'ritual')?.id ?? lastAgent?.id ?? 'ritual')
-    : null;
-  const journalOpen =
-    journalManual || (activeRitualId !== null && dismissedRitualId !== activeRitualId);
-
-  const setJournalOpen = (open: boolean): void => {
-    setJournalManual(open);
-    if (!open && activeRitualId) setDismissedRitualId(activeRitualId);
-    if (open) setDismissedRitualId(null);
-  };
-
-  useEffect(() => {
-    if (!journalOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setJournalManual(false);
-        if (activeRitualId) setDismissedRitualId(activeRitualId);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [journalOpen, activeRitualId]);
-
-  useEffect(() => {
-    if (!journalOpen || !scrollTarget) return;
-    const el = document.getElementById(scrollTarget);
-    if (!el) return;
-    el.scrollIntoView({ behavior: 'auto', block: 'start' });
-  }, [journalOpen, scrollTarget]);
-
-  const utterance = currentUtterance(messages);
-  const showJournalButton = !isEmpty && (messages.length > 1 || lastAgent?.status === 'done' || Boolean(lastReader));
-
   return (
-    <div className="sanctuary-page relative h-[100dvh] w-full overflow-hidden bg-canvas text-ink">
-      <SanctuaryStage mood={isEmpty ? 'idle' : readerMood} />
-
-      <SanctuaryTopBar
-        journalCount={messages.length}
-        journalOpen={journalOpen}
-        showNewSession={!isEmpty && isHydrated}
-        newSessionDisabled={isBusy}
-        needsSetup={needsSetup}
-        onToggleJournal={() => setJournalOpen(!journalOpen)}
-        onNewSession={() => {
-          setJournalOpen(false);
-          resetSession();
-        }}
-        onOpenSettings={openSettings}
-      />
-
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <section className="sanctuary-dialogue pointer-events-auto mx-auto w-full max-w-2xl" aria-live="polite">
-          {!isHydrated ? (
-            <div className="space-y-2 py-1" aria-busy>
-              <div className="skeleton h-3 w-28" />
-              <div className="skeleton h-5 w-64 max-w-full" />
-            </div>
-          ) : isEmpty ? (
-            <>
-              <p className="sanctuary-speaker">占卜师 · 倾听中</p>
-              <h1 className="sanctuary-line mt-1">欢迎光临呀，坐下来聊聊吧～今晚想聊点什么？</h1>
-              <div className="mt-2.5 flex gap-2 overflow-x-auto pb-0.5" role="group" aria-label="可以从这些话题开始">
-                {WHISPER_TOPICS.map((topic) => (
-                  <button
-                    key={topic.label}
-                    type="button"
-                    disabled={isBusy}
-                    className="sanctuary-chip shrink-0"
-                    onClick={() => startTopic(topic.question)}
-                  >
-                    {topic.label}
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : (
-            <>
-              <p className="sanctuary-speaker">占卜师 · {stageStatus}</p>
-              {utterance.question && (
-                <p className="sanctuary-question mt-1 truncate">{utterance.question}</p>
-              )}
-              <p className="sanctuary-line mt-1">{utterance.spoken}</p>
-              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                {isProposalPending && lastMsg?.role === 'agent' && (
+    <div className="sanctuary-page">
+      <SanctuaryStage mood={mood} />
+      <main id="main-content" className="sanctuary-scene" ref={scene} inert={journalOpen}>
+        <SanctuaryTopBar
+          journalCount={messages.length}
+          journalOpen={journalOpen}
+          showNewSession={Boolean(last)}
+          newSessionDisabled={isBusy}
+          needsSetup={needsSetup}
+          onToggleJournal={() => setJournalOpen(true)}
+          onNewSession={() => {
+            setDraft('');
+            setMode('oracle');
+            setAutoShuffleId(null);
+            chat.reset();
+          }}
+          onOpenSettings={openSettings}
+        />
+        <div className="sanctuary-foreground">
+          <section className="sanctuary-dialogue" aria-label="牌桌对话">
+            {!isHydrated || !isLoaded ? (
+              <p className="sanctuary-line" aria-busy>请坐……</p>
+            ) : !last ? (
+              <SanctuaryOpening mode={mode} onStart={submit} />
+            ) : inRitual && agent ? (
+              <SanctuaryTable key={follow?.id ?? agent.id} agent={agent} actions={actions}
+                busy={isBusy} canUseApi={canUseApi} journalOpen={journalOpen} autoShuffle={agent.id === autoShuffleId} />
+            ) : (
+              <>
+                {lastQuestion && (!cards.length || (follow && isBusy && !text)) && (
+                  <p className="sanctuary-question" title={lastQuestion}>你说　{lastQuestion}</p>
+                )}
+                <SpokenTurn
+                  key={turn?.id ?? last.id}
+                  text={text}
+                  waiting={waiting}
+                  paused={journalOpen || typing}
+                  cards={cards}
+                  streaming={isBusy}
+                  onAskCard={intent === 'follow-up' && !isBusy ? prepare : undefined}
+                />
+                {turn?.status === 'error' && (
+                  <div className="table-actions" role="alert">
+                    <span>{turn.error || '上次的回复中断了。'}</span>
+                    <button className="table-choice" onClick={retry} disabled={isBusy}>重试</button>
+                  </div>
+                )}
+                {turn?.notice && <p className="table-reason">{turn.notice}</p>}
+                {proposal && agent.spread && (
                   <>
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => {
-                        actions.acceptProposal(lastMsg.id);
-                        setJournalOpen(true);
-                      }}
-                      className="sanctuary-inline-cta"
-                    >
-                      开始洗牌抽牌
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => actions.changeSpread(lastMsg.id)}
-                      className="link-quiet"
-                    >
-                      换个牌阵
-                    </button>
-                    <button type="button" onClick={() => setJournalOpen(true)} className="link-quiet">
-                      展开牌阵提案
-                    </button>
+                    <p className="table-reason">
+                      {agent.spread.nameCn} · {agent.spread.positions.length} 张
+                      {agent.resolvedQuestion && `　${agent.resolvedQuestion}`}
+                    </p>
+                    <div className="table-actions">
+                      <button className="table-primary" disabled={isBusy}
+                        onClick={() => actions.acceptProposal(agent.id)}>开始洗牌</button>
+                      {canUseApi && <button className="table-choice" disabled={isBusy}
+                        onClick={() => actions.quickDraw(agent.id)}>替我抽</button>}
+                      <button disabled={isBusy} onClick={() => actions.changeSpread(agent.id)}>换个牌阵</button>
+                    </div>
                   </>
                 )}
-                {hasActiveDrawRitual && (
-                  <button type="button" onClick={() => setJournalOpen(true)} className="sanctuary-inline-cta">
-                    打开牌桌抽牌
-                  </button>
+                {intent === 'consult' && reader?.status === 'done' && !isBusy && canUseApi && (
+                  <div className="table-suggestions" aria-label="可以这样回应">
+                    {reader.suggestions.map((choice) => (
+                      <button className="table-choice" key={choice} onClick={() => submit(choice)}>{choice}</button>
+                    ))}
+                    <button className="table-choice" onClick={propose}>帮我定牌阵</button>
+                  </div>
                 )}
-                {showJournalButton && !hasActiveDrawRitual && (
-                  <button type="button" onClick={() => setJournalOpen(true)} className="link">
-                    展开完整手札 ↗
-                  </button>
-                )}
-              </div>
-            </>
-          )}
+              </>
+            )}
 
-          {isHydrated && (
-            <div className="mt-2.5">
-              <Composer variant="dock" {...composerProps} />
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 px-0.5 text-[11px] leading-relaxed text-ink-muted">
-                {intent === 'new' && (
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => {
-                      setMode((prev) => (prev === 'oracle' ? 'self' : 'oracle'));
-                      setFocusSignal((n) => n + 1);
-                    }}
-                    className="link-quiet"
-                  >
-                    {mode === 'oracle' ? '改由我自己抽' : '改和占卜师对坐'}
-                  </button>
-                )}
-                {intent === 'consult' && (
-                  <button
-                    type="button"
-                    disabled={isBusy || !canUseApi}
-                    onClick={() => {
-                      if (canUseApi && !isBusy) {
-                        setForceNewTopic(false);
-                        setAutoShuffleId(null);
-                        void chat.requestSpreadProposal(config);
-                      }
-                    }}
-                    className="link-quiet"
-                  >
-                    直接请占卜师定牌阵
-                  </button>
-                )}
-                {needsSetup && (
-                  <button type="button" onClick={openSettings} className="link">
-                    去配置 API
-                  </button>
-                )}
-                {needsSetup && mode === 'oracle' && isEmpty && (
-                  <button type="button" onClick={() => setMode('self')} className="link-quiet">
-                    先自己抽牌
+            {isHydrated && isLoaded && !inRitual && (
+              <div className="table-input"
+                onFocus={(e) => setTyping(e.target.tagName === 'TEXTAREA')}
+                onBlur={() => setTyping(false)}>
+                <Composer variant="sanctuary" value={draft} onChange={setDraft}
+                  onSubmit={() => { if (canSubmit) submit(draft.trim()); }}
+                  onStop={chat.cancel} intent={intent} mode={mode} onModeChange={setMode}
+                  canSubmit={canSubmit} isRunning={isRunning} isBusy={isBusy} focusSignal={focusSignal} />
+                {!isBusy && (needsSetup || intent === 'new') && (
+                  <button className="table-mode" onClick={() => needsSetup
+                    ? openSettings() : setMode(mode === 'oracle' ? 'self' : 'oracle')}>
+                    {needsSetup ? '配置 API，和占卜师对谈' : mode === 'oracle' ? '我想自己抽牌' : '先和占卜师聊聊'}
                   </button>
                 )}
               </div>
-            </div>
-          )}
-        </section>
-      </div>
+            )}
+          </section>
+        </div>
+      </main>
 
       <button
         type="button"
         className={`sanctuary-journal-backdrop ${journalOpen ? 'is-open' : ''}`}
-        aria-label="收起手札"
-        tabIndex={journalOpen ? 0 : -1}
+        aria-hidden
+        tabIndex={-1}
         onClick={() => setJournalOpen(false)}
       />
 
       <aside
         id="sanctuary-journal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="手札"
         className={`sanctuary-journal ${journalOpen ? 'is-open' : ''}`}
         aria-hidden={!journalOpen}
         inert={!journalOpen ? true : undefined}
       >
         <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-3">
           <p className="font-hand text-base tracking-[0.16em] text-ink">手札</p>
-          <button type="button" onClick={() => setJournalOpen(false)} className="sanctuary-float-pill">
+          <button ref={closeJournal} type="button" onClick={() => setJournalOpen(false)} className="sanctuary-float-pill">
             收起手札
           </button>
         </div>
-        <main
-          id="main-content"
-          ref={scrollBox}
+        <div
           className="sanctuary-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-5"
         >
-          {isEmpty ? (
+          {!journalOpen ? null : !last ? (
             <p className="px-2 py-6 text-center font-hand text-ink-soft">还没有写下对话。合上手札，和占卜师说第一句吧。</p>
           ) : (
             <div className="mx-auto flex max-w-3xl flex-col gap-4 pb-4">
@@ -520,7 +300,7 @@ export default function SanctuaryPage(): ReactElement {
                         <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-tr-sm border border-voice/25 bg-voice-soft/60 px-4 py-2.5 text-right font-hand text-[18px] leading-relaxed text-voice backdrop-blur-md md:text-[19px]">
                           {msg.content}
                         </p>
-                        <span className="voice-label mt-1.5">{hasReaderSession ? '你' : '问'}</span>
+                        <span className="voice-label mt-1.5">你</span>
                       </div>
                     </div>
                   );
@@ -541,20 +321,8 @@ export default function SanctuaryPage(): ReactElement {
                         isBusy={isBusy}
                         canUseApi={canUseApi}
                         showProposeShortcut={index === messages.length - 1 && !isBusy && canUseApi}
-                        onSelectSuggestion={(text) => {
-                          if (canUseApi && !isBusy) {
-                            setForceNewTopic(false);
-                            setAutoShuffleId(null);
-                            void chat.sendConsultation(text, config);
-                          }
-                        }}
-                        onRequestSpread={() => {
-                          if (canUseApi && !isBusy) {
-                            setForceNewTopic(false);
-                            setAutoShuffleId(null);
-                            void chat.requestSpreadProposal(config);
-                          }
-                        }}
+                        onSelectSuggestion={submit}
+                        onRequestSpread={propose}
                         onRetry={() => {
                           if (canUseApi && !isBusy) {
                             void chat.retryReaderMessage(msg.id, config);
@@ -572,7 +340,7 @@ export default function SanctuaryPage(): ReactElement {
                       message={msg}
                       isBusy={isBusy}
                       canUseApi={canUseApi}
-                      autoShuffle={autoShuffleId === msg.id}
+                      onResumeDraw={() => setJournalOpen(false)}
                       actions={actions}
                     />
                   </div>
@@ -580,7 +348,7 @@ export default function SanctuaryPage(): ReactElement {
               })}
             </div>
           )}
-        </main>
+        </div>
       </aside>
     </div>
   );

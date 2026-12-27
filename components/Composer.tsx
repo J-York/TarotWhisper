@@ -8,7 +8,7 @@ import type { DrawMode } from '@/hooks/useAgentChat';
 export type ComposerIntent = 'new' | 'consult' | 'proposal' | 'follow-up' | 'blocked';
 
 interface ComposerProps {
-  variant: 'hero' | 'dock';
+  variant: 'hero' | 'dock' | 'sanctuary';
   value: string;
   onChange: (value: string) => void;
   onSubmit: () => void;
@@ -80,7 +80,7 @@ export function Composer({
   focusSignal = 0,
 }: ComposerProps): ReactElement {
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const isDock = variant === 'dock';
+  const isDock = variant !== 'hero';
   const inputDisabled = isBusy || intent === 'blocked';
 
   // 底栏输入框随内容长高；清空后复原
@@ -157,6 +157,13 @@ export function Composer({
     );
   }
 
+  const immersive = variant === 'sanctuary';
+  const hint = isBusy ? '请稍等片刻…'
+    : intent === 'follow-up' ? '还有什么想问我的？'
+    : intent === 'proposal' ? '想调整问题？告诉我吧…'
+    : intent === 'consult' ? '想接着说点什么？'
+    : mode === 'self' ? '写下你想问的事…' : '对我说说你的心事…';
+
   return (
     <div className="field-shell flex items-end gap-2 py-1.5 pl-4 pr-1.5">
       <label htmlFor="oracle-dock-input" className="sr-only">
@@ -172,7 +179,7 @@ export function Composer({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder={placeholderFor(intent, mode, isBusy)}
+        placeholder={immersive ? hint : placeholderFor(intent, mode, isBusy)}
         disabled={inputDisabled}
         rows={1}
         spellCheck={false}
@@ -189,7 +196,14 @@ export function Composer({
           disabled={!canSubmit}
           className="btn btn-primary h-9 shrink-0 px-4 text-sm"
         >
-          {submitLabel}
+          {immersive && submitLabel !== '开始抽牌' ? (
+            <>
+              <span className="sr-only">{submitLabel}</span>
+              <svg viewBox="0 0 24 24" width="21" height="21" stroke="currentColor" fill="none" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M12 20V4m-7 7 7-7 7 7" />
+              </svg>
+            </>
+          ) : submitLabel}
         </button>
       )}
     </div>

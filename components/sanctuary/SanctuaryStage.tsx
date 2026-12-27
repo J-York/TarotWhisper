@@ -9,7 +9,7 @@ interface SanctuaryStageProps {
 }
 
 /** 手机竖屏与窄竖屏平板使用专用 9:16 立绘，其余视口使用 16:9 横图 */
-const PORTRAIT_MQ = '(max-width: 767px), (orientation: portrait) and (max-width: 900px)';
+const PORTRAIT_MQ = '(max-aspect-ratio: 4/5)';
 
 /** 占卜师进入“牌桌工作”状态时换成举起塔罗牌的画面 */
 function isReadingPose(mood: ReaderMood): boolean {
@@ -42,7 +42,7 @@ export function SanctuaryStage({ mood }: SanctuaryStageProps): ReactElement {
         video.setAttribute('muted', '');
         video.setAttribute('playsinline', '');
         video.setAttribute('webkit-playsinline', '');
-        if (mq.matches) {
+        if (mq.matches || document.hidden || video !== (reading ? readingVideoRef.current : idleVideoRef.current)) {
           video.pause();
         } else {
           void video.play().catch(() => {});
@@ -50,16 +50,18 @@ export function SanctuaryStage({ mood }: SanctuaryStageProps): ReactElement {
       }
     };
     sync();
+    document.addEventListener('visibilitychange', sync);
     const unlock = () => sync();
     mq.addEventListener('change', sync);
     window.addEventListener('touchstart', unlock, { passive: true, once: true });
     window.addEventListener('pointerdown', unlock, { passive: true, once: true });
     return () => {
       mq.removeEventListener('change', sync);
+      document.removeEventListener('visibilitychange', sync);
       window.removeEventListener('touchstart', unlock);
       window.removeEventListener('pointerdown', unlock);
     };
-  }, [portrait]);
+  }, [portrait, reading]);
 
   const idlePoster = portrait
     ? '/sanctuary/reader-idle-portrait.webp?v=4'
@@ -110,7 +112,6 @@ export function SanctuaryStage({ mood }: SanctuaryStageProps): ReactElement {
               className="sanctuary-stage-video is-visible"
               src={idleVideo}
               poster={idlePoster}
-              autoPlay
               loop
               muted
               playsInline
@@ -123,7 +124,6 @@ export function SanctuaryStage({ mood }: SanctuaryStageProps): ReactElement {
               className={`sanctuary-stage-video ${reading ? 'is-visible' : ''}`}
               src={readingVideo}
               poster={readingPoster}
-              autoPlay
               loop
               muted
               playsInline
@@ -134,7 +134,11 @@ export function SanctuaryStage({ mood }: SanctuaryStageProps): ReactElement {
         )}
       </div>
       <div className="sanctuary-scrim-top" />
-      <div className="sanctuary-scrim-bottom" />
+      <div className="sanctuary-motes">
+        {Array.from({ length: 14 }, (_, i) => (
+          <i key={i} style={{ left: `${(i * 37 + 3) % 100}%`, animationDelay: `-${i * 2.7}s`, animationDuration: `${11 + i % 5 * 2}s` }} />
+        ))}
+      </div>
     </div>
   );
 }

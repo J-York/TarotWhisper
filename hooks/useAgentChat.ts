@@ -338,7 +338,7 @@ export function formatConsultationContext(history: ConsultationTurn[]): string {
 
 // ─── Hook ───────────────────────────────────────────────────
 
-export function useAgentChat() {
+export function useAgentChat({ faceToFace: immersive = false } = {}) {
   const { messages, hydrated: isHydrated } = useSyncExternalStore(
     subscribe,
     getSnapshot,
@@ -569,7 +569,7 @@ export function useAgentChat() {
           drawnCards,
           previousInterpretation: options?.previousInterpretation,
           consultationContext: target?.consultationContext,
-          faceToFace: target?.mode === 'oracle',
+          faceToFace: immersive || target?.mode === 'oracle',
           apiConfig,
           signal: controller.signal,
           callbacks: {
@@ -617,7 +617,7 @@ export function useAgentChat() {
         }
       }
     },
-    [createController, patchAgent],
+    [createController, patchAgent, immersive],
   );
 
   const runFollowUpInterpretationStream = useCallback(
@@ -644,7 +644,7 @@ export function useAgentChat() {
         options?.extraInitialPatch?.additionalCards ?? followUp.additionalCards;
       const previousFollowUpInterpretation = followUp.interpretation;
       const consultationContext = agent.consultationContext;
-      const faceToFace = agent.mode === 'oracle';
+      const faceToFace = immersive || agent.mode === 'oracle';
 
       patchFollowUp(followUpId, {
         status: 'running',
@@ -727,7 +727,7 @@ export function useAgentChat() {
         }
       }
     },
-    [createController, findOriginalQuestion, patchFollowUp, persistFollowUpsForAgent],
+    [createController, findOriginalQuestion, patchFollowUp, persistFollowUpsForAgent, immersive],
   );
 
   const runFollowUpDecideAndMaybeStream = useCallback(
@@ -742,7 +742,7 @@ export function useAgentChat() {
       if (!agent || !agent.spread || !agent.content || !originalQuestion) return;
 
       const consultationContext = agent.consultationContext;
-      const faceToFace = agent.mode === 'oracle';
+      const faceToFace = immersive || agent.mode === 'oracle';
 
       setIsRunning(true);
       const controller = createController();
@@ -819,7 +819,7 @@ export function useAgentChat() {
         }
       }
     },
-    [createController, findOriginalQuestion, patchFollowUp, persistFollowUpsForAgent],
+    [createController, findOriginalQuestion, patchFollowUp, persistFollowUpsForAgent, immersive],
   );
 
   const runConsultationTurn = useCallback(

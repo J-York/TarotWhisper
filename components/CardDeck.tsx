@@ -14,6 +14,7 @@ interface CardDeckProps {
   onQuickDraw?: () => void;
   quickDrawLabel?: string;
   compact?: boolean;
+  tabletop?: boolean;
   disabled?: boolean;
   readerMode?: boolean;
   autoStart?: boolean;
@@ -55,6 +56,7 @@ export function CardDeck({
   onQuickDraw,
   quickDrawLabel = '替我抽',
   compact = false,
+  tabletop = false,
   disabled = false,
   readerMode = false,
   autoStart = false,
@@ -350,11 +352,19 @@ export function CardDeck({
 
     return (
       <div className="flex flex-col items-center">
-        <p className="text-center text-sm font-medium text-ink" role="status">
-          {guideText}
+        <p className={tabletop ? 'sanctuary-line' : 'text-center text-sm font-medium text-ink'} role="status">
+          {tabletop && pickedCount > 0 && !isDone
+            ? `「${pool[pickedIndices[pickedCount - 1]].card.nameCn}」落在了「${positions[pickedCount - 1].nameCn}」。下一张，看看「${currentPos.nameCn}」。`
+            : guideText}
         </p>
 
-        <ol className={slotListClass} aria-label="抽牌槽位">
+        {tabletop ? (
+          <div className="table-progress" aria-label={`已选 ${pickedCount} 张，共 ${total} 张`}>
+            {positions.map((pos, i) => (
+              <span key={pos.id} className={i < pickedCount ? 'filled' : ''} />
+            ))}
+          </div>
+        ) : <ol className={slotListClass} aria-label="抽牌槽位">
           {positions.map((pos, idx) => {
             const poolIndex = pickedIndices[idx];
             const candidate = poolIndex !== undefined ? pool[poolIndex] : undefined;
@@ -420,9 +430,9 @@ export function CardDeck({
               </li>
             );
           })}
-        </ol>
+        </ol>}
 
-        {(readerMode || lastWhisper) && (
+        {!tabletop && (readerMode || lastWhisper) && (
           <div
             className={`reader-whisper-bar mt-3 ${lastWhisper ? 'is-visible' : 'is-empty'}`}
             aria-live="polite"
@@ -525,9 +535,9 @@ export function CardDeck({
           </button>
         </div>
 
-        <p className="text-center text-xs text-ink-muted">
+        {!tabletop && <p className="text-center text-xs text-ink-muted">
           共 {pool.length} 张牌，可左右循环滑动挑选
-        </p>
+        </p>}
 
         <div className="mt-3 flex flex-wrap items-center justify-center gap-3.5 text-[13px] text-ink-muted">
           <button

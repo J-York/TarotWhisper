@@ -1,0 +1,424 @@
+/* 画面上的字幕和控件跟随烛光配色，手札仍沿用全站的纸张主题。 */
+.sanctuary-page {
+  --font-hand-stack: "LXGW WenKai Screen", "Kaiti SC", "STKaiti", serif;
+  --font-latin-stack: var(--font-cormorant, "Times New Roman"), serif;
+  font-family: var(--font-noto-serif-sc, "Songti SC"), serif;
+  --candle: #f6d49a;
+  --ivory: #fff8e9;
+  --veil: rgb(35 23 22 / 55%);
+  --gilt: rgb(255 221 158 / 45%);
+  --night: #1c1315;
+  background: var(--night);
+  height: 100dvh;
+  overflow: hidden;
+}
+.sanctuary-scene {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  color: var(--ivory);
+}
+
+.sanctuary-stage, .sanctuary-stage-frame, .sanctuary-stage picture,
+.sanctuary-stage-img, .sanctuary-stage-video, .sanctuary-scrim-top, .sanctuary-motes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.sanctuary-stage { position: fixed; overflow: hidden; }
+.sanctuary-stage-img, .sanctuary-stage-video {
+  object-fit: cover;
+  object-position: 50% 22%;
+  opacity: 0;
+  transition: opacity 420ms var(--ease-in-out);
+}
+.sanctuary-stage-img.is-visible, .sanctuary-stage-video.is-visible { opacity: 1; }
+.sanctuary-scrim-top {
+  background:
+    radial-gradient(ellipse 78% 75% at 50% 39%, transparent 39%, rgb(45 22 12 / 34%) 100%),
+    linear-gradient(to bottom, rgb(42 20 8 / 24%), transparent 20%);
+}
+.sanctuary-motes i {
+  position: absolute;
+  top: 90%;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #fff8cd;
+  box-shadow: 0 0 6px 2px #ffd378;
+  animation: candle-dust linear infinite;
+}
+@keyframes candle-dust {
+  0%,100% { opacity: 0; }
+  30% { opacity: .75; }
+  75% { opacity: .25; }
+  100% { transform: translate(4vw,-84dvh); }
+}
+@media (max-aspect-ratio: 4/5) {
+  .sanctuary-stage-frame {
+    height: 92%;
+    mask-image: linear-gradient(black 74%, transparent);
+  }
+  .sanctuary-stage-img, .sanctuary-stage-video { object-position: 50% 75%; }
+}
+
+.sanctuary-float-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: .38rem;
+  padding: 0 .9rem;
+  height: 2.5rem;
+  white-space: nowrap;
+  border-radius: 2rem;
+  font-size: .88rem;
+  letter-spacing: .08em;
+  cursor: pointer;
+  border: 1px solid var(--line-strong);
+}
+.sanctuary-topbar .sanctuary-float-pill {
+  color: var(--ivory);
+  border-color: rgb(255 242 210 / 40%);
+  background: rgb(37 22 17 / 54%);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 2px 12px #23130018;
+}
+.sanctuary-badge { font: 1rem var(--font-latin-stack); color: var(--candle); }
+
+.sanctuary-foreground {
+  width: 100%;
+  position: relative;
+  isolation: isolate;
+}
+.sanctuary-foreground::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: -20dvh 0 0;
+  z-index: -1;
+  background: linear-gradient(to top, rgb(20 13 17 / 98%), rgb(29 18 19 / 84%) calc(100% - 22dvh), transparent);
+}
+.sanctuary-dialogue {
+  max-height: calc(100dvh - 5rem);
+  max-width: 46rem;
+  margin: auto;
+  padding: 1rem clamp(.9rem, 4vw, 2rem) max(1.15rem, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  text-align: center;
+  scrollbar-width: thin;
+  scrollbar-color: var(--gilt) transparent;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 6px #1b0f08a6;
+  --ink: var(--ivory);
+  --ink-muted: #e1d0bc;
+  --ink-soft: #f3e3d0;
+  --voice: var(--ivory);
+  --accent: var(--candle);
+  --accent-strong: var(--ivory);
+  --line-strong: var(--gilt);
+  --surface: #372529;
+}
+.sanctuary-scene button { cursor: pointer; }
+.sanctuary-scene button:disabled { cursor: default; opacity: .48; }
+.sanctuary-scene :focus-visible { outline-color: var(--candle); }
+.sanctuary-speaker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  color: var(--candle);
+  letter-spacing: .2em;
+  font-size: .94rem;
+  margin-bottom: .45rem;
+}
+.sanctuary-speaker::before,.sanctuary-speaker::after {
+  content: '✦';
+  width: 4.75rem;
+  background: linear-gradient(90deg, transparent, var(--candle)) left center/78% 1px no-repeat;
+  text-align: right;
+  letter-spacing: 0;
+  font-size: .8rem;
+}
+.sanctuary-speaker::after { transform: scaleX(-1); }
+.sanctuary-question {
+  margin-bottom: .8rem;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font: 1rem/1.6 var(--font-hand-stack);
+}
+.sanctuary-line {
+  font-family: var(--font-hand-stack);
+  font-weight: 400;
+  font-size: clamp(1.2rem, 2vw, 1.55rem);
+  line-height: 1.55;
+  letter-spacing: .035em;
+  text-wrap: balance;
+  animation: spoken-entrance .45s var(--ease-out) both;
+}
+@keyframes spoken-entrance {
+  from { opacity: 0; transform: translateY(6px); }
+}
+.speaking-dot {
+  display: inline-block;
+  margin-left: .36rem;
+  width: .38rem;
+  height: .38rem;
+  background: var(--candle);
+  border-radius: 100%;
+  animation: spoken-entrance 1s infinite alternate;
+}
+.table-actions, .line-controls, .opening-topics, .table-suggestions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+  margin: .65rem auto 0;
+}
+.table-actions, .line-controls, .table-mode, .table-reason {
+  font-size: .91rem;
+  color: var(--ink-muted);
+}
+.table-actions button, .line-controls button, .table-mode { min-height: 40px; padding-inline: .6rem; }
+.line-controls { gap: .15rem; }
+.line-controls span { font: 1.1rem var(--font-latin-stack); color: var(--candle); min-width: 3rem; }
+.line-controls button:last-child { color: var(--candle); margin-left: .55rem; }
+.line-controls button[aria-pressed=true] { text-decoration: underline; text-underline-offset: 5px; }
+.table-reason { margin: .65rem auto; text-wrap: balance; }
+.opening-topics { margin: 1.25rem auto; gap: clamp(.35rem, 1.5vw, 1rem); }
+.sanctuary-dialogue .table-choice, .table-spreads button, .table-actions .table-primary {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: .45em;
+  min-height: 42px;
+  border-radius: 22px;
+  border: 1px solid var(--gilt);
+  background: rgb(249 210 154 / 7%);
+  padding: .25rem 1rem;
+  line-height: 1.45;
+  font-size: 1rem;
+  color: var(--ivory);
+  transition: background .25s ease, border-color .25s ease;
+}
+.opening-topics .table-choice { min-width: 6.5rem; }
+.table-choice svg { color: var(--candle); }
+.table-suggestions { font-family: var(--font-hand-stack); }
+.table-suggestions .table-choice { font-size: .95rem; }
+.table-input { margin: 1rem auto 0; max-width: 38rem; }
+.table-input .field-shell {
+  background: rgb(255 237 208 / 10%);
+  padding: .42rem .48rem .42rem 1.25rem;
+  border: 1px solid var(--gilt);
+  border-radius: 1.8rem;
+  text-align: left;
+  box-shadow: none;
+  align-items: center;
+}
+.table-input .field-shell:focus-within { border-color: var(--candle); }
+.table-input textarea { min-width: 0; max-height: 16dvh; }
+.table-input textarea::placeholder { color: #decebc; }
+.table-input .btn, .table-actions .table-primary, .sanctuary-dialogue .btn-primary {
+  border-radius: 2rem;
+  background: linear-gradient(115deg, #ffe8b8, #edbf7d);
+  color: #39221a;
+  text-shadow: none;
+  box-shadow: 0 2px 8px #12080540;
+  border: none;
+}
+.table-input .btn { min-height: 40px; padding: 0 .95rem; }
+.table-input .btn:has(svg) { width: 40px; padding: 0; }
+.table-input .btn:disabled { opacity: .72; }
+.table-mode { margin: .25rem auto -.5rem; font-size: .83rem; letter-spacing: .07em; }
+
+.table-spreads {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  margin: 1rem auto;
+  gap: .6rem;
+  max-width: 29rem;
+}
+.table-spreads button { font-size: .97rem; padding: .45rem .25rem; }
+.table-spreads small { color: var(--candle); }
+.table-progress { display: flex; gap: .75rem; margin-top: 1rem; }
+.table-progress span { height: 8px; width: 8px; border: 1px solid var(--candle); transform: rotate(45deg); }
+.table-progress .filled { background: var(--candle); box-shadow: 0 0 9px var(--candle); }
+.sanctuary-dialogue .card-back { border-radius: 6px; }
+.sanctuary-dialogue .deck-ribbon { padding-block: 28px 14px; }
+.sanctuary-dialogue .fan-card { margin-left: -1.7rem; }
+.sanctuary-dialogue .fan-card:first-child { margin-left: 0; }
+.sanctuary-dialogue .link, .sanctuary-dialogue .link-quiet { min-height: 36px; font-size: .9rem; }
+.table-cards {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: safe center;
+  gap: .48rem;
+  margin: -.5rem auto .25rem;
+  padding: 1rem .6rem .6rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.table-cards button {
+  flex: 0 0 clamp(2.65rem, 7.4dvh, 4.5rem);
+  border-radius: 5px;
+  box-shadow: 0 2px 8px #140f0a73, 0 0 0 1px var(--gilt);
+  transition: transform .35s var(--ease-out), box-shadow .4s;
+}
+.dealt-card { display: block; }
+@media (prefers-reduced-motion: no-preference) {
+  .dealt-card { animation: turn-card .64s var(--ease-out) backwards; }
+  @keyframes turn-card {
+    from { opacity: 0; transform: perspective(480px) translateY(12px) rotateY(90deg); }
+    65% { opacity: 1; transform: perspective(480px) translateY(-3px) rotateY(-6deg); }
+    to { transform: perspective(480px) rotateY(0); }
+  }
+}
+.table-cards button.lit {
+  transform: translateY(-6px);
+  box-shadow: 0 0 0 2px var(--candle), 0 0 16px 1px #edb767bf;
+}
+@media (hover:hover) {
+  .sanctuary-topbar .sanctuary-float-pill:hover { background: rgb(37 22 17 / 72%); }
+  .sanctuary-dialogue .table-choice:hover, .table-spreads button:hover {
+    background: rgb(255 224 164 / 17%);
+    border-color: var(--candle);
+  }
+  .table-actions button:not([class]):hover, .line-controls button:hover, .table-mode:hover {
+    color: var(--ivory);
+  }
+  .table-cards button:hover { transform: translateY(-5px); }
+}
+@media (max-width: 560px) {
+  .opening-topics { flex-wrap: nowrap; gap: .4rem; }
+  .opening-topics .table-choice { gap: .35rem; padding: 0; flex: 1; min-width: 0; font-size: .95rem; }
+  .table-input .field-shell { padding-left: 1rem; }
+  .table-suggestions { flex-wrap: nowrap; justify-content: safe center; overflow: auto; scrollbar-width: none; }
+  .table-suggestions .table-choice { flex: none; }
+  .sanctuary-speaker { font-size: .875rem; gap: .5rem; }
+  .sanctuary-speaker::before, .sanctuary-speaker::after { width: 3.5rem; flex-shrink: 0; }
+  .sanctuary-topbar .sanctuary-float-pill { font-size: .83rem; padding-inline: .65rem; }
+  .table-actions { gap: .35rem; }
+  .line-controls button { padding: 0 .4rem; }
+}
+@media (max-height: 700px) {
+  .sanctuary-line { font-size: 1.1rem; line-height: 1.5; }
+  .table-input, .table-actions, .line-controls { margin-top: .35rem; }
+  .opening-topics { margin: .75rem 0; }
+  .sanctuary-dialogue { padding-bottom: max(.65rem, env(safe-area-inset-bottom)); }
+  .sanctuary-question { margin-bottom: .25rem; }
+}
+.sanctuary-scene { container-type: size; }
+.sanctuary-dialogue { max-height: calc(100cqh - 4.5rem); }
+@container (max-height: 520px) {
+  .sanctuary-scene .sanctuary-topbar { padding-top: .4rem; }
+  .sanctuary-dialogue { max-height: calc(100cqh - 3.5rem); padding-block: .5rem; }
+  .sanctuary-dialogue:has(textarea:focus) :is(.opening-topics,.table-cards,.sanctuary-question,.table-suggestions,.table-reason,.sanctuary-speaker,.table-mode) { display: none; }
+  .sanctuary-dialogue:has(textarea:focus) .sanctuary-line { font-size: 1rem; }
+  .table-input { margin-top: .25rem; }
+}
+@media (max-width: 360px) {
+  .sanctuary-topbar { padding-inline: .65rem; }
+  .sanctuary-topbar .sanctuary-float-pill { padding-inline: .5rem; gap: .25rem; }
+  .sanctuary-speaker { letter-spacing: .08em; }
+  .sanctuary-speaker::before, .sanctuary-speaker::after { width: 2.8rem; }
+}
+@media (max-height: 610px) {
+  .sanctuary-question { display: none; }
+  .sanctuary-foreground::before { top: -12dvh; background: linear-gradient(to top, var(--night), #1c1315dc calc(100% - 14dvh), transparent); }
+  .table-cards { padding-top: .55rem; margin-bottom: 0; }
+  .sanctuary-speaker { margin-bottom: .25rem; }
+  .sanctuary-dialogue .deck-ribbon { padding-block: 22px 8px; }
+  .sanctuary-dialogue .fan-card { height: 5.6rem; width: 3.45rem; margin-left: -1.35rem; }
+  .sanctuary-dialogue .table-actions { margin-top: .1rem; }
+  .table-reason { margin-block: .25rem; }
+}
+/* 矮横屏把人和牌桌并排，给面部留出完整空间。 */
+@media (orientation: landscape) and (max-height: 540px) {
+  .sanctuary-stage-frame { width: 54%; mask-image: linear-gradient(to right, black 64%, transparent); }
+  .sanctuary-scene .sanctuary-topbar { padding-top: .45rem; }
+  .sanctuary-foreground { margin-left: auto; width: 56%; align-self: center; padding-top: 3rem; }
+  .sanctuary-foreground::before { display: none; }
+  .sanctuary-dialogue { padding: .3rem .9rem; max-height: calc(100cqh - 3.25rem); }
+  .sanctuary-dialogue .table-choice { min-width: 0; padding-inline: .65rem; }
+  .sanctuary-dialogue .table-suggestions { flex-wrap: nowrap; justify-content: safe center; overflow-x: auto; scrollbar-width: none; }
+  .table-suggestions button { flex: none; }
+  .opening-topics { flex-wrap: wrap; gap: .3rem; }
+  .opening-topics .table-choice svg { display: none; }
+  .table-input { margin-top: .25rem; }
+  .table-cards { padding: .65rem .5rem .35rem; }
+  .table-cards button { flex-basis: 2.25rem; }
+  .table-progress { margin-top: .35rem; }
+  .sanctuary-dialogue .deck-ribbon { padding-block: 16px 6px; }
+  .sanctuary-dialogue .is-shuffling, .sanctuary-dialogue div:has(> .deck-card) { height: 5rem; width: 3rem; }
+}
+.sanctuary-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.sanctuary-journal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  border: 0;
+  background: color-mix(in srgb, var(--ink) 28%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 280ms var(--ease-out);
+}
+.sanctuary-journal-backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sanctuary-journal {
+  position: fixed;
+  z-index: 50;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  height: min(86dvh, 760px);
+  border-top: 1px solid var(--line-strong);
+  border-radius: 16px 16px 0 0;
+  background-color: var(--canvas);
+  background-image: var(--paper-grain);
+  box-shadow: var(--shadow-lift);
+  transform: translateY(105%);
+  transition: transform 320ms var(--ease-out);
+}
+.sanctuary-journal.is-open { transform: translateY(0); }
+
+@media (min-width: 768px) {
+  .sanctuary-journal {
+    top: 0;
+    right: 0;
+    left: auto;
+    bottom: 0;
+    width: min(440px, 42vw);
+    height: 100dvh;
+    border-top: 0;
+    border-left: 1px solid var(--line-strong);
+    border-radius: 0;
+    transform: translateX(105%);
+  }
+  .sanctuary-journal.is-open { transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sanctuary-stage-img { transition: none; }
+  .sanctuary-stage-video { display: none; }
+  .sanctuary-motes { display: none; }
+  .sanctuary-line, .speaking-dot { animation: none; }
+  .table-cards button, .sanctuary-dialogue .table-choice { transition: none; }
+  .sanctuary-journal,
+  .sanctuary-journal-backdrop { transition: none; }
+}
