@@ -21,6 +21,8 @@ interface CardDeckProps {
   question?: string;
   getPositionGuide?: (position: SpreadPosition, index: number, total: number) => string;
   getPickWhisper?: (drawn: DrawnCard, index: number, total: number) => string;
+  onPhaseChange?: (phase: 'idle' | 'shuffling' | 'picking') => void;
+  onCardPicked?: (pickedCount: number, total: number) => void;
 }
 
 type DeckPhase = 'idle' | 'shuffling' | 'picking';
@@ -63,11 +65,17 @@ export function CardDeck({
   question,
   getPositionGuide,
   getPickWhisper,
+  onPhaseChange,
+  onCardPicked,
 }: CardDeckProps): ReactElement {
   const [phase, setPhase] = useState<DeckPhase>('idle');
   const [pool, setPool] = useState<DrawnCandidate[]>([]);
   const [pickedIndices, setPickedIndices] = useState<number[]>([]);
   const [lastWhisper, setLastWhisper] = useState<string | null>(null);
+
+  useEffect(() => {
+    onPhaseChange?.(phase);
+  }, [phase, onPhaseChange]);
 
   const completeTimer = useRef(0);
   const autoStartedRef = useRef(false);
@@ -206,6 +214,7 @@ export function CardDeck({
 
     const nextIndices = [...pickedIndices, index];
     setPickedIndices(nextIndices);
+    onCardPicked?.(nextIndices.length, positions.length);
 
     const pickedPosIndex = nextIndices.length - 1;
     const candidate = pool[index];
@@ -240,6 +249,7 @@ export function CardDeck({
     const finalIndices = [...pickedIndices, ...shuffle(remaining).slice(0, needed)];
 
     setPickedIndices(finalIndices);
+    onCardPicked?.(finalIndices.length, positions.length);
     const drawnCards = buildDrawnCards(pool, finalIndices, positions);
     window.clearTimeout(completeTimer.current);
     completeTimer.current = window.setTimeout(() => {

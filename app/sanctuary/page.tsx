@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState, type ReactElement } from 'react';
 
 import { useSettingsDialog } from '@/components/AppShell';
 import { Composer, type ComposerIntent } from '@/components/Composer';
@@ -13,7 +13,22 @@ import { SanctuaryTopBar } from '@/components/sanctuary/SanctuaryTopBar';
 import { SpokenTurn } from '@/components/sanctuary/SpokenTurn';
 import { useAgentChat, type DrawMode } from '@/hooks/useAgentChat';
 import { useApiConfig } from '@/hooks/useApiConfig';
+import { AMBIENT_IDLE_ACTIONS, READER_ACTIONS, type ReaderActionId } from '@/lib/sanctuary/readerActions';
+import {
+  detectLocalEmotion,
+  stripHiddenEmotionTags,
+} from '@/lib/sanctuary/readerEmotion';
+import {
+  createInitialReaderState,
+  reduceReaderState,
+  type ReaderEvent,
+  type ReaderMachineState,
+} from '@/lib/sanctuary/readerStateMachine';
 import './sanctuary.css';
+
+function readerReducer(state: ReaderMachineState, event: ReaderEvent): ReaderMachineState {
+  return reduceReaderState(state, event);
+}
 
 export default function SanctuaryPage(): ReactElement {
   const chat = useAgentChat({ faceToFace: true });
@@ -26,8 +41,10 @@ export default function SanctuaryPage(): ReactElement {
   const [autoShuffleId, setAutoShuffleId] = useState<string | null>(null);
   const [journalOpen, setJournalOpen] = useState(false);
   const [typing, setTyping] = useState(false);
+  const [readerState, dispatchReader] = useReducer(readerReducer, 0, createInitialReaderState);
   const closeJournal = useRef<HTMLButtonElement>(null);
   const scene = useRef<HTMLElement>(null);
+  const prevPhaseKeyRef = useRef<string>('');
 
   const needsSetup = isLoaded && !canUseApi;
   const mode = needsSetup ? 'self' : preferredMode;
@@ -50,13 +67,97 @@ export default function SanctuaryPage(): ReactElement {
   const lastQuestion = follow?.question ?? messages.findLast((m) => m.role === 'user')?.content;
   const cards = agent && !inRitual ? [...agent.drawnCards, ...(follow?.additionalCards ?? [])] : [];
   const text = follow?.interpretation ?? reader?.content ?? (proposal ? agent.spreadReason : agent?.content) ?? '';
-  const mood = typing ? 'listening' : proposal ? 'proposing' : inRitual ? 'ritual'
-    : cards.length ? 'reading' : isBusy ? 'listening' : 'idle';
   const waiting = turn?.retry ? `正在重新连接（${turn.retry.attempt} / ${turn.retry.max}）`
     : turn?.status === 'error' ? '刚才断开了，我们再试一次好吗？'
     : proposal ? '这副牌阵，你觉得合适吗？'
     : isBusy && cards.length ? '让我看看，牌和牌之间有什么联系……'
     : isBusy ? '我在听……' : '慢慢说，我在听。';
+
+  // 首次进入页面时触发迎客动作（welcome -> idle）
+  useEffect(() => {
+    if (!isHydrated || !isLoaded) return;
+    dispatchReader({ type: 'ENTER' });
+  }, [isHydrated, isLoaded]);
+
+  // 根据对话与仪式阶段驱动动作状态机（仅在阶段键真正变化时派发，翻句或重渲染绝不重播）
+  const stagePhaseKey = !isHydrated || !isLoaded
+    ? 'loading'
+    : proposal
+      ? `proposal:${agent?.id ?? ''}`
+      : inRitual
+        ? `ritual:${(follow ?? agent)?.ritualStage ?? 'shuffle'}:${(follow ?? agent)?.id ?? ''}`
+        : isBusy && cards.length > 0
+          ? `wait-interpret:${turn?.id ?? ''}`
+          : cards.length > 0
+            ? `reading:${agent?.id ?? ''}`
+            : intent === 'consult' && reader?.status === 'done' && !isBusy
+              ? `clarify:${reader.id}`
+              : isBusy
+                ? `busy:${turn?.id ?? ''}`
+                : 'idle';
+
+  useEffect(() => {
+    if (stagePhaseKey === 'loading' || stagePhaseKey === prevPhaseKeyRef.current) return;
+    prevPhaseKeyRef.current = stagePhaseKey;
+    if (stagePhaseKey.startsWith('proposal:')) {
+      dispatchReader({ type: 'SPREAD_PROPOSED' });
+    } else if (stagePhaseKey.startsWith('wait-interpret:')) {
+      dispatchReader({ type: 'WAIT_INTERPRETATION' });
+    } else if (stagePhaseKey.startsWith('reading:')) {
+      dispatchReader({ type: 'READING_ACTIVE' });
+    } else if (stagePhaseKey.startsWith('clarify:')) {
+      dispatchReader({ type: 'CLARIFY_RECEIVED' });
+    }
+  }, [stagePhaseKey]);
+
+  // 低频随机触发 P2 生活化待机微动作（仅当存在可用素材且真正空闲时启用）
+  useEffect(() => {
+    const hasAmbient = AMBIENT_IDLE_ACTIONS.some((id) => READER_ACTIONS[id].available);
+    if (
+      !hasAmbient ||
+      readerState.currentAction !== 'idle' ||
+      readerState.queuedAction !== null ||
+      isBusy ||
+      typing ||
+      journalOpen ||
+      inRitual
+    ) {
+      return;
+    }
+    const delayMs = 18000 + Math.floor(Math.random() * 14000);
+    const timer = window.setTimeout(() => {
+      if (!document.hidden) {
+        dispatchReader({ type: 'AMBIENT_IDLE' });
+      }
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [readerState.currentAction, readerState.queuedAction, isBusy, typing, journalOpen, inRitual]);
+
+  const handleActionEnded = useCallback((revision: number) => {
+    dispatchReader({ type: 'ACTION_ENDED', revision });
+  }, []);
+
+  const handleActionFailed = useCallback((action: ReaderActionId, revision: number) => {
+    dispatchReader({ type: 'ACTION_FAILED', action, revision });
+  }, []);
+
+  const handleDeckPhaseChange = useCallback((phase: 'idle' | 'shuffling' | 'picking') => {
+    if (phase === 'shuffling') {
+      dispatchReader({ type: 'SPREAD_CONFIRMED' });
+    } else if (phase === 'picking') {
+      dispatchReader({ type: 'PICK_STAGE' });
+    }
+  }, []);
+
+  const handleCardPicked = useCallback(() => {
+    dispatchReader({ type: 'DRAW_CARD' });
+  }, []);
+
+  const handleInspectCard = useCallback((card: unknown) => {
+    if (card) {
+      dispatchReader({ type: 'INSPECT_CARD' });
+    }
+  }, []);
 
   // 移动键盘弹出时，视觉视口可能比 100dvh 矮。
   useEffect(() => {
@@ -97,15 +198,25 @@ export default function SanctuaryPage(): ReactElement {
   function prepare(question: string) {
     setDraft(question);
     setFocusSignal((n) => n + 1);
+    dispatchReader({ type: 'TYPING_START' });
   }
 
   function submit(question: string) {
     if (isBusy || inRitual || !question) return;
     setJournalOpen(false);
     setAutoShuffleId(null);
+
+    const isFollowUp = intent === 'follow-up';
+    const emotion = detectLocalEmotion(question, { isFollowUp });
+    dispatchReader({
+      type: 'SUBMIT_QUESTION',
+      emotion,
+      isFollowUp,
+    });
+
     if (intent === 'new' && mode === 'self') chat.startRitual(question);
     else if (!canUseApi) return openSettings();
-    else if (intent === 'follow-up') void chat.askFollowUp(question, config);
+    else if (isFollowUp) void chat.askFollowUp(question, config);
     else void chat.sendConsultation(question, config);
     setTyping(false);
     setDraft('');
@@ -114,11 +225,13 @@ export default function SanctuaryPage(): ReactElement {
   function propose() {
     if (!canUseApi || isBusy) return;
     setJournalOpen(false);
+    dispatchReader({ type: 'SUBMIT_QUESTION', emotion: 'thinking' });
     void chat.requestSpreadProposal(config);
   }
 
   function retry() {
     if (!canUseApi) return openSettings();
+    dispatchReader({ type: 'WAIT_INTERPRETATION' });
     if (reader) void chat.retryReaderMessage(reader.id, config);
     else if (agent && follow) void chat.regenerateFollowUp(agent.id, follow.id, config);
     else if (agent) void chat.regenerateAgentMessage(agent.id, config);
@@ -130,6 +243,7 @@ export default function SanctuaryPage(): ReactElement {
     acceptProposal: (agentId) => {
       setJournalOpen(false);
       setAutoShuffleId(agentId);
+      dispatchReader({ type: 'SPREAD_CONFIRMED' });
       chat.acceptSpreadProposal(agentId);
     },
     changeSpread: (agentId) => {
@@ -137,28 +251,61 @@ export default function SanctuaryPage(): ReactElement {
       setAutoShuffleId((prev) => (prev === agentId ? null : prev));
       chat.changeProposedSpread(agentId);
     },
-    chooseSpread: chat.chooseRitualSpread,
+    chooseSpread: (agentId, spread) => {
+      dispatchReader({ type: 'SPREAD_CONFIRMED' });
+      chat.chooseRitualSpread(agentId, spread);
+    },
     backToSpreadChoice: chat.backToSpreadChoice,
-    completeDraw: (agentId, cards) =>
-      chat.completeRitualDraw(agentId, cards, canUseApi ? config : undefined),
-    quickDraw: (agentId) => chat.quickDrawOracle(agentId, config),
-    reveal: (agentId, all) => chat.revealCards(agentId, all, canUseApi ? config : undefined),
-    interpret: (agentId) => chat.interpretRitual(agentId, config),
+    completeDraw: (agentId, drawn) => {
+      dispatchReader({ type: 'WAIT_INTERPRETATION' });
+      chat.completeRitualDraw(agentId, drawn, canUseApi ? config : undefined);
+    },
+    quickDraw: (agentId) => {
+      dispatchReader({ type: 'DRAW_CARD' });
+      chat.quickDrawOracle(agentId, config);
+    },
+    reveal: (agentId, all) => {
+      dispatchReader({ type: 'DRAW_CARD' });
+      chat.revealCards(agentId, all, canUseApi ? config : undefined);
+    },
+    interpret: (agentId) => {
+      dispatchReader({ type: 'WAIT_INTERPRETATION' });
+      chat.interpretRitual(agentId, config);
+    },
     handOver: (agentId) => chat.handOverToOracle(agentId, config),
-    discard: chat.discardRitual,
-    completeFollowUpDraw: (agentId, followUpId, cards) =>
-      chat.completeFollowUpDraw(agentId, followUpId, cards, canUseApi ? config : undefined),
-    quickDrawFollowUp: (agentId, followUpId) => chat.quickDrawFollowUp(agentId, followUpId, config),
-    revealFollowUp: (agentId, followUpId, all) =>
-      chat.revealFollowUpCards(agentId, followUpId, all, canUseApi ? config : undefined),
-    interpretFollowUp: (agentId, followUpId) => chat.interpretFollowUp(agentId, followUpId, config),
+    discard: (agentId) => {
+      dispatchReader({ type: 'FAREWELL' });
+      chat.discardRitual(agentId);
+    },
+    completeFollowUpDraw: (agentId, followUpId, drawn) => {
+      dispatchReader({ type: 'WAIT_INTERPRETATION' });
+      chat.completeFollowUpDraw(agentId, followUpId, drawn, canUseApi ? config : undefined);
+    },
+    quickDrawFollowUp: (agentId, followUpId) => {
+      dispatchReader({ type: 'DRAW_CARD' });
+      chat.quickDrawFollowUp(agentId, followUpId, config);
+    },
+    revealFollowUp: (agentId, followUpId, all) => {
+      dispatchReader({ type: 'DRAW_CARD' });
+      chat.revealFollowUpCards(agentId, followUpId, all, canUseApi ? config : undefined);
+    },
+    interpretFollowUp: (agentId, followUpId) => {
+      dispatchReader({ type: 'WAIT_INTERPRETATION' });
+      chat.interpretFollowUp(agentId, followUpId, config);
+    },
     discardFollowUp: chat.discardFollowUp,
     openSettings,
   };
 
   return (
     <div className="sanctuary-page">
-      <SanctuaryStage mood={mood} />
+      <SanctuaryStage
+        action={readerState.currentAction}
+        revision={readerState.revision}
+        failedActions={readerState.failedActions}
+        onActionEnded={handleActionEnded}
+        onActionFailed={handleActionFailed}
+      />
       <main id="main-content" className="sanctuary-scene" ref={scene} inert={journalOpen}>
         <SanctuaryTopBar
           journalCount={messages.length}
@@ -171,6 +318,7 @@ export default function SanctuaryPage(): ReactElement {
             setDraft('');
             setMode('oracle');
             setAutoShuffleId(null);
+            dispatchReader({ type: 'FAREWELL' });
             chat.reset();
           }}
           onOpenSettings={openSettings}
@@ -182,8 +330,18 @@ export default function SanctuaryPage(): ReactElement {
             ) : !last ? (
               <SanctuaryOpening mode={mode} onStart={submit} />
             ) : inRitual && agent ? (
-              <SanctuaryTable key={follow?.id ?? agent.id} agent={agent} actions={actions}
-                busy={isBusy} canUseApi={canUseApi} journalOpen={journalOpen} autoShuffle={agent.id === autoShuffleId} />
+              <SanctuaryTable
+                key={follow?.id ?? agent.id}
+                agent={agent}
+                actions={actions}
+                busy={isBusy}
+                canUseApi={canUseApi}
+                journalOpen={journalOpen}
+                autoShuffle={agent.id === autoShuffleId}
+                onDeckPhaseChange={handleDeckPhaseChange}
+                onCardPicked={handleCardPicked}
+                onInspectCard={handleInspectCard}
+              />
             ) : (
               <>
                 {lastQuestion && (!cards.length || (follow && isBusy && !text)) && (
@@ -197,6 +355,7 @@ export default function SanctuaryPage(): ReactElement {
                   cards={cards}
                   streaming={isBusy}
                   onAskCard={intent === 'follow-up' && !isBusy ? prepare : undefined}
+                  onInspectCard={handleInspectCard}
                 />
                 {turn?.status === 'error' && (
                   <div className="table-actions" role="alert">
@@ -232,9 +391,24 @@ export default function SanctuaryPage(): ReactElement {
             )}
 
             {isHydrated && isLoaded && !inRitual && (
-              <div className="table-input"
-                onFocus={(e) => setTyping(e.target.tagName === 'TEXTAREA')}
-                onBlur={() => setTyping(false)}>
+              <div
+                className="table-input"
+                onFocus={(e) => {
+                  if (e.target.tagName === 'TEXTAREA') {
+                    setTyping(true);
+                    dispatchReader({ type: 'TYPING_START' });
+                  }
+                }}
+                onBlur={() => {
+                  setTyping(false);
+                  if (!isBusy) {
+                    dispatchReader({
+                      type: 'TYPING_END',
+                      resting: cards.length > 0 ? 'reading' : 'idle',
+                    });
+                  }
+                }}
+              >
                 <Composer variant="sanctuary" value={draft} onChange={setDraft}
                   onSubmit={() => { if (canSubmit) submit(draft.trim()); }}
                   onStop={chat.cancel} intent={intent} mode={mode} onModeChange={setMode}
@@ -311,7 +485,7 @@ export default function SanctuaryPage(): ReactElement {
                     <div key={msg.id} className="scroll-mt-6 [&>article]:scroll-mt-6">
                       <ReaderDialogue
                         id={msg.id}
-                        content={msg.content}
+                        content={stripHiddenEmotionTags(msg.content)}
                         status={msg.status}
                         suggestions={msg.suggestions}
                         error={msg.error}
