@@ -14,9 +14,12 @@ interface TableProps {
   canUseApi: boolean;
   autoShuffle: boolean;
   journalOpen: boolean;
+  onDeckPhaseChange?: (phase: 'idle' | 'shuffling' | 'picking') => void;
+  onCardPicked?: (pickedCount: number, total: number) => void;
+  onInspectCard?: (card: import('@/lib/tarot/types').DrawnCard | null) => void;
 }
 
-export function SanctuaryTable({ agent, actions, busy, canUseApi, autoShuffle, journalOpen }: TableProps) {
+export function SanctuaryTable({ agent, actions, busy, canUseApi, autoShuffle, journalOpen, onDeckPhaseChange, onCardPicked, onInspectCard }: TableProps) {
   const { id, spread, mode, drawnCards } = agent;
   const follow = agent.followUps.at(-1);
   const turn = follow ?? agent;
@@ -54,7 +57,8 @@ export function SanctuaryTable({ agent, actions, busy, canUseApi, autoShuffle, j
       <>
         <SpokenTurn key={all && !canUseApi ? 'guide' : 'reveal'} text="" paused={journalOpen}
           guide={all && !canUseApi} cards={cards.slice(0, turn.revealedCount)}
-          waiting={all ? '牌都在这里了。点一张，看看它的含义。' : '我们一起把牌翻开吧。'} />
+          waiting={all ? '牌都在这里了。点一张，看看它的含义。' : '我们一起把牌翻开吧。'}
+          onInspectCard={onInspectCard} />
         <div className="table-actions">
           {!all ? (
             <button className="table-primary" onClick={() => follow
@@ -88,6 +92,8 @@ export function SanctuaryTable({ agent, actions, busy, canUseApi, autoShuffle, j
         excludeCardIds={excluded}
         positions={follow ? makeSupplementaryPositions(follow.drawCount, 0) : spread?.positions ?? []}
         disabled={busy}
+        onPhaseChange={onDeckPhaseChange}
+        onCardPicked={onCardPicked}
         onComplete={(picked) => follow
           ? actions.completeFollowUpDraw(id, follow.id, picked)
           : actions.completeDraw(id, picked)}

@@ -3,6 +3,7 @@ export function spokenLines(source: string): string[] {
   const plain = source
     .replace(/<(think|thinking)>[\s\S]*?(?:<\/\1>|$)/gi, '')
     .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
+    .replace(/\[\s*emotion\s*:[^\]]*(?:\]|$)/gi, '')
     .replace(/<[^>]*(?:>|$)/g, '')
     .replace(/!?\[([^\]]+)\]\([^)]*(?:\)|$)/g, '$1')
     .replace(/^\s*(?:[-+•]|\d+[.)、])\s+/gm, '')

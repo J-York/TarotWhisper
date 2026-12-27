@@ -36,7 +36,15 @@
   opacity: 0;
   transition: opacity 420ms var(--ease-in-out);
 }
-.sanctuary-stage-img.is-visible, .sanctuary-stage-video.is-visible { opacity: 1; }
+.sanctuary-stage-video {
+  z-index: 1;
+  transition: opacity 240ms var(--ease-in-out);
+}
+.sanctuary-stage-img.is-visible { opacity: 1; }
+.sanctuary-stage-video.is-visible {
+  opacity: 1;
+  z-index: 2;
+}
 .sanctuary-scrim-top {
   background:
     radial-gradient(ellipse 78% 75% at 50% 39%, transparent 39%, rgb(45 22 12 / 34%) 100%),

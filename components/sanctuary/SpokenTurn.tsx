@@ -14,6 +14,7 @@ interface SpokenTurnProps {
   guide?: boolean;
   streaming?: boolean;
   onAskCard?: (question: string) => void;
+  onInspectCard?: (card: DrawnCard | null) => void;
 }
 
 // 模型可能把牌库里的「圣杯3」写成「圣杯三」。
@@ -24,7 +25,7 @@ function mentions(line: string, { card }: DrawnCard) {
   return line.includes(card.nameCn.replace(/王牌|\d+$/, rank));
 }
 
-export function SpokenTurn({ text, waiting, cards = [], paused, guide, streaming, onAskCard }: SpokenTurnProps) {
+export function SpokenTurn({ text, waiting, cards = [], paused, guide, streaming, onAskCard, onInspectCard }: SpokenTurnProps) {
   const spoken = useMemo(() => spokenLines(text), [text]);
   const lines = guide
     ? cards.map(({ card, isReversed }) => card.meaning[isReversed ? 'reversed' : 'upright'])
@@ -88,8 +89,11 @@ export function SpokenTurn({ text, waiting, cards = [], paused, guide, streaming
                 if (guide) {
                   setAutomatic(false);
                   setCursor(order);
+                  onInspectCard?.(drawn);
                 } else {
-                  setSelected(drawn === selected ? null : drawn);
+                  const nextSelected = drawn === selected ? null : drawn;
+                  setSelected(nextSelected);
+                  onInspectCard?.(nextSelected);
                 }
               }}>
               <span className="dealt-card" style={{ animationDelay: `${Math.min(order, 6) * 85}ms` }}>
