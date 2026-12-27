@@ -1234,3 +1234,248 @@
   .fan-card.is-picked { opacity: 0; }
   .card-tilt { transform: none !important; }
 }
+
+
+/* ═══════════════════════════════════════════════════════════════
+   圣所 · /sanctuary 当面占卜
+   全屏水彩占卜师，底部只放当前这一句对白；完整往来收在手札抽屉。
+   沿用全站纸本手札色板。
+   ═══════════════════════════════════════════════════════════════ */
+
+.sanctuary-page {
+  background-color: var(--canvas);
+  color: var(--ink);
+}
+
+.sanctuary-stage,
+.sanctuary-stage-frame {
+  position: absolute;
+  inset: 0;
+}
+
+.sanctuary-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.sanctuary-stage picture {
+  position: absolute;
+  inset: 0;
+}
+
+.sanctuary-stage-img,
+.sanctuary-stage-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 42%;
+  opacity: 0;
+  transition: opacity 900ms var(--ease-in-out);
+  pointer-events: none;
+}
+
+.sanctuary-stage-img.is-visible,
+.sanctuary-stage-video.is-visible { opacity: 1; }
+
+@media (max-width: 767px), (orientation: portrait) and (max-width: 900px) {
+  .sanctuary-stage-img,
+  .sanctuary-stage-video {
+    object-position: 50% 28%;
+  }
+}
+
+.sanctuary-scrim-top,
+.sanctuary-scrim-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+.sanctuary-scrim-top {
+  top: 0;
+  height: 12%;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--canvas) 42%, transparent), transparent);
+}
+
+.sanctuary-scrim-bottom {
+  bottom: 0;
+  height: 28%;
+  background: linear-gradient(to top, color-mix(in srgb, var(--canvas) 38%, transparent), transparent);
+}
+
+.sanctuary-float-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  font-size: 0.8125rem;
+  letter-spacing: 0.1em;
+  color: var(--ink-soft);
+  box-shadow: var(--shadow-paper);
+  cursor: pointer;
+}
+
+.sanctuary-float-pill:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--line-strong);
+}
+
+.sanctuary-float-pill:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.sanctuary-badge {
+  display: inline-flex;
+  min-width: 1.1rem;
+  height: 1.1rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.28rem;
+  border-radius: 9999px;
+  background: var(--accent);
+  color: var(--surface);
+  font-size: 0.65rem;
+  letter-spacing: 0;
+}
+
+.sanctuary-dialogue {
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-lift);
+  padding: 0.75rem 0.85rem 0.7rem;
+}
+
+.sanctuary-speaker {
+  font-size: 0.72rem;
+  letter-spacing: 0.18em;
+  color: var(--accent);
+}
+
+.sanctuary-question {
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--voice);
+}
+
+.sanctuary-line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  font-family: var(--font-hand-stack);
+  font-size: 1.02rem;
+  line-height: 1.55;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+}
+
+.sanctuary-inline-cta {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.85rem;
+  padding: 0.15rem 0.7rem;
+  border: 1px solid var(--accent);
+  border-radius: 9999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.sanctuary-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0.2rem 0.9rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  font-family: var(--font-hand-stack);
+  font-size: 0.9rem;
+  letter-spacing: 0.12em;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: border-color 200ms var(--ease-out), color 200ms var(--ease-out), background-color 200ms var(--ease-out);
+}
+.sanctuary-chip:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+.sanctuary-chip:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.sanctuary-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.sanctuary-journal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  border: 0;
+  background: color-mix(in srgb, var(--ink) 28%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 280ms var(--ease-out);
+}
+.sanctuary-journal-backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sanctuary-journal {
+  position: fixed;
+  z-index: 50;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  height: min(86dvh, 760px);
+  border-top: 1px solid var(--line-strong);
+  border-radius: 16px 16px 0 0;
+  background-color: var(--canvas);
+  background-image: var(--paper-grain);
+  box-shadow: var(--shadow-lift);
+  transform: translateY(105%);
+  transition: transform 320ms var(--ease-out);
+}
+.sanctuary-journal.is-open { transform: translateY(0); }
+
+@media (min-width: 768px) {
+  .sanctuary-journal {
+    top: 0;
+    right: 0;
+    left: auto;
+    bottom: 0;
+    width: min(440px, 42vw);
+    height: 100dvh;
+    border-top: 0;
+    border-left: 1px solid var(--line-strong);
+    border-radius: 0;
+    transform: translateX(105%);
+  }
+  .sanctuary-journal.is-open { transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sanctuary-stage-img { transition: none; }
+  .sanctuary-stage-video { display: none; }
+  .sanctuary-chip { transition: none; }
+  .sanctuary-journal,
+  .sanctuary-journal-backdrop { transition: none; }
+}
