@@ -4,67 +4,76 @@ import type { ReactElement } from 'react';
 import Link from 'next/link';
 
 interface SanctuaryTopBarProps {
-  statusText: string;
+  journalCount: number;
+  journalOpen: boolean;
   showNewSession: boolean;
   newSessionDisabled: boolean;
   needsSetup: boolean;
+  onToggleJournal: () => void;
   onNewSession: () => void;
   onOpenSettings: () => void;
 }
 
-/** 纸本手札顶栏：回到经典视图、占卜师状态、新起一局、API 配置 */
+/** 浮在画面上方的纸本手札小胶囊：回首页、手札、新开一局、设置 */
 export function SanctuaryTopBar({
-  statusText,
+  journalCount,
+  journalOpen,
   showNewSession,
   newSessionDisabled,
   needsSetup,
+  onToggleJournal,
   onNewSession,
   onOpenSettings,
 }: SanctuaryTopBarProps): ReactElement {
   return (
-    <header className="sanctuary-topbar shrink-0 border-b border-line bg-canvas px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-5">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1">
-          <Link href="/" className="sanctuary-topbtn whitespace-nowrap" aria-label="回到经典视图">
-            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M15 5l-7 7 7 7" />
-            </svg>
-            <span>经典视图</span>
-          </Link>
-        </div>
+    <header className="sanctuary-topbar pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start justify-between gap-2 px-3 pt-[max(0.65rem,env(safe-area-inset-top))] sm:px-5">
+      <Link href="/" className="sanctuary-float-pill pointer-events-auto whitespace-nowrap" aria-label="回到首页">
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M15 5l-7 7 7 7" />
+        </svg>
+        <span>首页</span>
+      </Link>
 
-        <p className="sanctuary-pill max-w-[42vw] truncate" role="status" aria-live="polite">
-          <span className="sanctuary-pill-dot" aria-hidden />
-          <span className="truncate">{statusText}</span>
-        </p>
-
-        <div className="flex items-center gap-0.5 sm:gap-1">
-          {showNewSession && (
-            <button
-              type="button"
-              onClick={onNewSession}
-              disabled={newSessionDisabled}
-              className="sanctuary-topbtn"
-            >
-              新起一局
-            </button>
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onToggleJournal}
+          className="sanctuary-float-pill pointer-events-auto relative"
+          aria-expanded={journalOpen}
+          aria-controls="sanctuary-journal"
+        >
+          <span>手札</span>
+          {journalCount > 0 && (
+            <span className="sanctuary-badge" aria-label={`${journalCount} 条记录`}>
+              {journalCount > 99 ? '99+' : journalCount}
+            </span>
           )}
+        </button>
+        {showNewSession && (
           <button
             type="button"
-            onClick={onOpenSettings}
-            className="sanctuary-topbtn relative"
-            aria-label={needsSetup ? 'API 配置（尚未配置）' : 'API 配置'}
+            onClick={onNewSession}
+            disabled={newSessionDisabled}
+            className="sanctuary-float-pill pointer-events-auto whitespace-nowrap"
           >
-            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" />
-            </svg>
-            <span className="hidden sm:inline">配置</span>
-            {needsSetup && (
-              <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />
-            )}
+            新开一局
           </button>
-        </div>
+        )}
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="sanctuary-float-pill pointer-events-auto relative"
+          aria-label={needsSetup ? '设置（尚未配置）' : '设置'}
+        >
+          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" />
+          </svg>
+          <span className="hidden sm:inline">设置</span>
+          {needsSetup && (
+            <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />
+          )}
+        </button>
       </div>
     </header>
   );
