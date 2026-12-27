@@ -28,7 +28,11 @@ const WHISPER_TOPICS = [
 
 function plainLine(text: string): string {
   return text
-    .replace(/[#*_>`]/g, '')
+    .replace(/<(think|thinking)>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(think|thinking)>[\s\S]*$/gi, '')
+    .replace(/<\/(think|thinking)>/gi, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[#*_>`~]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
