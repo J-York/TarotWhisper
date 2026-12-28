@@ -16,6 +16,7 @@ import { useApiConfig } from '@/hooks/useApiConfig';
 import { AMBIENT_IDLE_ACTIONS, READER_ACTIONS, type ReaderActionId } from '@/lib/sanctuary/readerActions';
 import {
   detectLocalEmotion,
+  isFarewellMessage,
   stripHiddenEmotionTags,
 } from '@/lib/sanctuary/readerEmotion';
 import {
@@ -207,12 +208,16 @@ export default function SanctuaryPage(): ReactElement {
     setAutoShuffleId(null);
 
     const isFollowUp = intent === 'follow-up';
-    const emotion = detectLocalEmotion(question, { isFollowUp });
-    dispatchReader({
-      type: 'SUBMIT_QUESTION',
-      emotion,
-      isFollowUp,
-    });
+    if (isFarewellMessage(question)) {
+      dispatchReader({ type: 'FAREWELL' });
+    } else {
+      const emotion = detectLocalEmotion(question, { isFollowUp });
+      dispatchReader({
+        type: 'SUBMIT_QUESTION',
+        emotion,
+        isFollowUp,
+      });
+    }
 
     if (intent === 'new' && mode === 'self') chat.startRitual(question);
     else if (!canUseApi) return openSettings();

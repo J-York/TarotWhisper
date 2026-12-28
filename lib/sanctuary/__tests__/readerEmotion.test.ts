@@ -4,6 +4,7 @@ import { spokenLines } from '@/lib/agent/spokenLines';
 import {
   detectLocalEmotion,
   extractHiddenEmotionTag,
+  isFarewellMessage,
   stripHiddenEmotionTags,
 } from '../readerEmotion';
 
@@ -37,5 +38,13 @@ describe('readerEmotion', () => {
     // spokenLines also strips both HTML comment and bracket emotion tags
     expect(spokenLines(raw).join('')).not.toContain('emotion');
     expect(spokenLines(partial).join('')).not.toContain('emotion');
+  });
+
+  it('detects explicit farewell messages without hijacking ordinary gratitude', () => {
+    expect(isFarewellMessage('谢谢，今天就到这里吧，再见！')).toBe(true);
+    expect(isFarewellMessage('拜拜，下次见')).toBe(true);
+    expect(isFarewellMessage('Goodbye, see you next time')).toBe(true);
+    expect(isFarewellMessage('说得太准了，原来如此，谢谢你！')).toBe(false);
+    expect(isFarewellMessage('帮我看看感情运势')).toBe(false);
   });
 });

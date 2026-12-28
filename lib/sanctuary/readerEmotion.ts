@@ -121,3 +121,18 @@ export function detectLocalEmotion(
   }
   return 'neutral';
 }
+
+const FAREWELL_PATTERNS = [
+  /(?:再见|拜拜|掰掰|先走了|下次见|晚安|今天就到这里|今天就到这|先聊到这里|先聊到这|先这样吧)/,
+  /\b(?:goodbye|good bye|bye|see you|good night|goodnight|that's all for today)\b/i,
+];
+
+/**
+ * Detects explicit conversational farewells so the reader can trigger the
+ * farewell action without hijacking ordinary gratitude ("谢谢") that maps to nod.
+ */
+export function isFarewellMessage(rawInput: string): boolean {
+  const text = rawInput.trim();
+  if (!text) return false;
+  return FAREWELL_PATTERNS.some((re) => re.test(text));
+}
