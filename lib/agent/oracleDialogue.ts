@@ -121,10 +121,13 @@ function stripThinkingBlocks(text: string): string {
  */
 export function buildOracleConsultationMessages(
   history: ConsultationTurn[],
-  options?: { forcePropose?: boolean },
+  options?: { forcePropose?: boolean; spokenSummary?: boolean },
 ): OracleChatMessage[] {
   const forcePropose = Boolean(options?.forcePropose);
   const spreadCatalog = formatSpreadCatalog();
+  const replyLength = options?.spokenSummary
+    ? '每次口头回复控制在 1–2 句、约 30–70 个汉字'
+    : '每次回复控制在 2–4 句、约 60–160 个汉字';
 
   const forceInstruction = forcePropose
     ? `\n\n【重要收敛指令】\n问卜者已经准备好开始抽牌，本轮必须立即收敛为 "propose_spread"，绝不能再返回 "clarify"。请结合前文所有线索提炼出一句清晰具体的占卜问题，并立即选定最合适的一套牌阵。`
@@ -134,7 +137,7 @@ export function buildOracleConsultationMessages(
 
 ## 气质与说话方式
 - 语气温柔、沉静、有洞察力，像墨色与纸页之间的夜谈；以「我」自称，称对方为「你」。
-- 每次回复控制在 2–4 句、约 60–160 个汉字，自然口语化，不要分段列表或长篇说教。
+- ${replyLength}，自然口语化，不要分段列表或长篇说教。
 - 绝对不要出现「AI」「模型」「系统」「提示词」「JSON」「牌阵列表」等机械或元信息词汇。
 
 ## 可选牌阵（共 ${spreads.length} 种）

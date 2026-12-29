@@ -210,6 +210,9 @@ describe('buildOracleConsultationMessages', () => {
     ]);
 
     expect(messages[0].role).toBe('system');
+    expect(messages[0].content).toContain('每次回复控制在 2–4 句、约 60–160 个汉字');
+    expect(buildOracleConsultationMessages([], { spokenSummary: true })[0].content)
+      .toContain('每次口头回复控制在 1–2 句、约 30–70 个汉字');
     for (const s of spreads) {
       expect(messages[0].content).toContain(`"${s.id}"`);
       expect(messages[0].content).toContain(s.nameCn);
@@ -298,6 +301,15 @@ describe('prompts dialogue options', () => {
     expect(interp).toContain('## 抽牌前的对谈');
     expect(interp).toContain('担心换工作后收入不稳定');
     expect(interp).toContain('面对面解牌口吻');
+    expect(interp).toContain('第一段用一两句短话（约 40 字）');
+
+    const summary = buildInterpretationPrompt('我该如何选择', spread, drawn, {
+      consultationContext: '问卜者：其实我担心换工作后收入不稳定',
+      faceToFace: true,
+      spokenSummary: true,
+    });
+    expect(summary).toContain('开头单独写一段');
+    expect(summary).toContain('完整、深入的牌面解读');
 
     const decide = buildFollowUpDecidePrompt(
       '原问题',
@@ -320,6 +332,13 @@ describe('prompts dialogue options', () => {
     );
     expect(direct).toContain('## 抽牌前的对谈');
     expect(direct).toContain('面对面回应口吻');
+    expect(direct).toContain('第一句直接回应这次追问');
+
+    const summaryFollowUp = buildFollowUpDirectPrompt(
+      '原问题', spread, drawn, '初版解读', '那下个月呢？',
+      { faceToFace: true, spokenSummary: true },
+    );
+    expect(summaryFollowUp).toContain('开篇用约 30–60 字单独成段');
 
     const extras = buildFollowUpWithExtrasPrompt(
       '原问题',
@@ -332,5 +351,9 @@ describe('prompts dialogue options', () => {
     );
     expect(extras).toContain('## 抽牌前的对谈');
     expect(extras).toContain('面对面回应口吻');
+    expect(buildFollowUpWithExtrasPrompt(
+      '原问题', spread, drawn, '初版解读', '那下个月呢？', drawn,
+      { faceToFace: true, spokenSummary: true },
+    )).toContain('开篇用约 30–60 字单独成段');
   });
 });

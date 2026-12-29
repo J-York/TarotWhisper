@@ -20,6 +20,7 @@ function describeDrawnCards(drawnCards: DrawnCard[]): string {
 export interface PromptDialogueOptions {
   consultationContext?: string;
   faceToFace?: boolean;
+  spokenSummary?: boolean;
 }
 
 function buildConsultationSection(consultationContext?: string): string {
@@ -66,9 +67,22 @@ const FACE_TO_FACE_READING_INSTRUCTION = `## 面对面解牌口吻
 - 接下来再展开完整解读。每段只谈一个意思，提到牌时用中文全名，短句自然停顿，不用标题、编号或表格
 - 结尾轻声邀请对方回应或追问`;
 
+const FACE_TO_FACE_READING_SUMMARY_INSTRUCTION = `## 面对面解牌口吻
+- 请以「我」自称、称对方为「你」，自然呼应抽牌前对谈中的情绪与细节，像面对面促膝解牌而非机械罗列条目
+- 开头单独写一段约 30–60 字的简短口述，先回应对方最在意的问题，并给一个具体可做的下一步；不要寒暄或重复问题
+- 开头段之后空一行，再写完整、深入的牌面解读；手札会保留全文供问卜者细读
+- 后续每段只谈一个意思，提到牌时用中文全名，短句自然停顿，不用标题、编号或表格
+- 结尾轻声邀请对方回应或追问`;
+
 const FACE_TO_FACE_FOLLOWUP_INSTRUCTION = `## 面对面回应口吻
 - 请以「我」自称、称对方为「你」，自然呼应抽牌前对谈与前文语境，像面对面促膝继续交谈而非机械分点
 - 第一句直接回应这次追问，再分短段说缘由，提到牌时用中文全名。每段只说一个意思，不用标题和编号
+- 结尾轻声邀请对方回应或继续追问`;
+
+const FACE_TO_FACE_FOLLOWUP_SUMMARY_INSTRUCTION = `## 面对面回应口吻
+- 请以「我」自称、称对方为「你」，自然呼应抽牌前对谈与前文语境，像面对面促膝继续交谈而非机械分点
+- 开篇用约 30–60 字单独成段，直接回应这次追问并给出一句明确建议；随后空一行，再展开完整回应，供问卜者在手札细读
+- 后续短段说清缘由，提到牌时用中文全名；不用标题和编号
 - 结尾轻声邀请对方回应或继续追问`;
 
 export function buildInterpretationPrompt(
@@ -81,7 +95,9 @@ export function buildInterpretationPrompt(
   const basePrompt = builder
     ? builder(question, spread, drawnCards)
     : buildGenericInterpretationPrompt(question, spread, drawnCards);
-  return applyDialogueOptions(basePrompt, options, FACE_TO_FACE_READING_INSTRUCTION);
+  return applyDialogueOptions(basePrompt, options, options?.spokenSummary
+    ? FACE_TO_FACE_READING_SUMMARY_INSTRUCTION
+    : FACE_TO_FACE_READING_INSTRUCTION);
 }
 
 // ── 通用解读 prompt（兜底） ──────────────────────────────────
@@ -396,7 +412,9 @@ ${followUpQuestion}
 4. 语气温和、诚实
 5. 使用中文，可适当使用神秘学术语`;
 
-  return applyDialogueOptions(basePrompt, options, FACE_TO_FACE_FOLLOWUP_INSTRUCTION);
+  return applyDialogueOptions(basePrompt, options, options?.spokenSummary
+    ? FACE_TO_FACE_FOLLOWUP_SUMMARY_INSTRUCTION
+    : FACE_TO_FACE_FOLLOWUP_INSTRUCTION);
 }
 
 /**
@@ -440,7 +458,9 @@ ${extrasDescription}
 5. 语气温和、诚实
 6. 使用中文`;
 
-  return applyDialogueOptions(basePrompt, options, FACE_TO_FACE_FOLLOWUP_INSTRUCTION);
+  return applyDialogueOptions(basePrompt, options, options?.spokenSummary
+    ? FACE_TO_FACE_FOLLOWUP_SUMMARY_INSTRUCTION
+    : FACE_TO_FACE_FOLLOWUP_INSTRUCTION);
 }
 
 export function buildSimplePrompt(

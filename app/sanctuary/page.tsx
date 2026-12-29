@@ -359,6 +359,8 @@ export default function SanctuaryPage(): ReactElement {
                   paused={journalOpen || typing}
                   cards={cards}
                   streaming={isBusy}
+                  summaryOnly={cards.length > 0}
+                  onViewFull={() => setJournalOpen(true)}
                   onAskCard={intent === 'follow-up' && !isBusy ? prepare : undefined}
                   onInspectCard={handleInspectCard}
                 />

@@ -570,6 +570,7 @@ export function useAgentChat({ faceToFace: immersive = false } = {}) {
           previousInterpretation: options?.previousInterpretation,
           consultationContext: target?.consultationContext,
           faceToFace: immersive || target?.mode === 'oracle',
+          spokenSummary: immersive,
           apiConfig,
           signal: controller.signal,
           callbacks: {
@@ -689,6 +690,7 @@ export function useAgentChat({ faceToFace: immersive = false } = {}) {
               previousFollowUpInterpretation,
               consultationContext,
               faceToFace,
+              spokenSummary: immersive,
               apiConfig,
               signal: controller.signal,
               callbacks: streamCallbacks,
@@ -703,6 +705,7 @@ export function useAgentChat({ faceToFace: immersive = false } = {}) {
               additionalCards,
               consultationContext,
               faceToFace,
+              spokenSummary: immersive,
               apiConfig,
               signal: controller.signal,
               callbacks: streamCallbacks,
@@ -782,6 +785,7 @@ export function useAgentChat({ faceToFace: immersive = false } = {}) {
           additionalCards: [],
           consultationContext,
           faceToFace,
+          spokenSummary: immersive,
           apiConfig,
           signal: controller.signal,
           callbacks: {
@@ -837,6 +841,7 @@ export function useAgentChat({ faceToFace: immersive = false } = {}) {
         const result = await streamOracleConsultation({
           history,
           forcePropose,
+          spokenSummary: immersive,
           apiConfig,
           signal: controller.signal,
           callbacks: {
@@ -897,7 +902,7 @@ export function useAgentChat({ faceToFace: immersive = false } = {}) {
         }
       }
     },
-    [commit, createController, patchReader],
+    [commit, createController, patchReader, immersive],
   );
 
   // ── 面对面司牌对谈（多轮梳理后再提案牌阵） ──────────────

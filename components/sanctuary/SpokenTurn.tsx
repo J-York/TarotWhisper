@@ -13,6 +13,8 @@ interface SpokenTurnProps {
   /** 未配置模型时，按阵位导读牌库中已有的正逆位释义。 */
   guide?: boolean;
   streaming?: boolean;
+  summaryOnly?: boolean;
+  onViewFull?: () => void;
   onAskCard?: (question: string) => void;
   onInspectCard?: (card: DrawnCard | null) => void;
 }
@@ -25,11 +27,12 @@ function mentions(line: string, { card }: DrawnCard) {
   return line.includes(card.nameCn.replace(/王牌|\d+$/, rank));
 }
 
-export function SpokenTurn({ text, waiting, cards = [], paused, guide, streaming, onAskCard, onInspectCard }: SpokenTurnProps) {
+export function SpokenTurn({ text, waiting, cards = [], paused, guide, streaming, summaryOnly, onViewFull, onAskCard, onInspectCard }: SpokenTurnProps) {
   const spoken = useMemo(() => spokenLines(text), [text]);
-  const lines = guide
-    ? cards.map(({ card, isReversed }) => card.meaning[isReversed ? 'reversed' : 'upright'])
-    : spoken;
+  const summary = useMemo(() => spokenLines(text, { firstParagraph: true }), [text]);
+  const lines = guide ? cards.map(({ card, isReversed }) => card.meaning[isReversed ? 'reversed' : 'upright'])
+    : summaryOnly ? summary : spoken;
+  const hasFullReading = summaryOnly && !guide && !streaming && spoken.length > summary.length;
   const [cursor, setCursor] = useState(0);
   const [automatic, setAutomatic] = useState(false);
   const [selected, setSelected] = useState<DrawnCard | null>(null);
@@ -112,6 +115,13 @@ export function SpokenTurn({ text, waiting, cards = [], paused, guide, streaming
           {!selected && streaming && !hasNext && <span aria-hidden className="speaking-dot" />}
         </p>
       </div>
+      {hasFullReading && onViewFull && (
+        <div className="table-actions">
+          <button type="button" className="table-choice" onClick={onViewFull}>
+            翻开手札，查看完整解读
+          </button>
+        </div>
+      )}
       {selected ? (
         <div className="table-actions">
           <button onClick={() => setSelected(null)}>回到对话</button>

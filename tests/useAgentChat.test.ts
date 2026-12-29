@@ -44,6 +44,24 @@ describe('useAgentChat 司牌对谈状态机', () => {
     unmount();
   });
 
+  it('沉浸式页面将短口述选项传到司牌对谈', async () => {
+    mockedStreamConsultation.mockResolvedValueOnce({
+      reply: '我会陪你先理清这件事。',
+      action: 'clarify',
+      suggestions: ['工作', '关系'],
+      spread: null,
+      truncated: false,
+      usingFallback: false,
+    });
+    const { result } = renderHook(() => useAgentChat({ faceToFace: true }));
+
+    await act(async () => {
+      await result.current.sendConsultation('我最近心里很乱', apiConfig);
+    });
+
+    expect(mockedStreamConsultation.mock.calls[0][0]).toMatchObject({ spokenSummary: true });
+  });
+
   it('collectConsultationHistory 与 formatConsultationContext 只收集最近 Agent 边界之后的对话并剥离思考块', () => {
     const messages: ChatMessage[] = [
       { id: 'u0', role: 'user', content: '上一轮问题' },
@@ -128,6 +146,7 @@ describe('useAgentChat 司牌对谈状态机', () => {
     });
 
     expect(result.current.messages).toHaveLength(2);
+    expect(mockedStreamConsultation.mock.calls[0][0]).toMatchObject({ spokenSummary: false });
     const [u1, r1] = result.current.messages;
     expect(u1).toMatchObject({ role: 'user', content: '最近心里很乱' });
     expect(r1).toMatchObject({
@@ -220,6 +239,7 @@ describe('useAgentChat 司牌对谈状态机', () => {
 
     expect(mockedRerunInterpretation).toHaveBeenCalledTimes(1);
     expect(mockedRerunInterpretation.mock.calls[0][0]).toMatchObject({
+      spokenSummary: false,
       question: '这段关系过去、现在与未来的走向如何？',
       spread: threeCard,
       drawnCards,
@@ -251,6 +271,7 @@ describe('useAgentChat 司牌对谈状态机', () => {
       faceToFace: true,
     });
     expect(mockedStreamFollowUp.mock.calls[0][0]).toMatchObject({
+      spokenSummary: false,
       originalQuestion: '这段关系过去、现在与未来的走向如何？',
       consultationContext: proposalAgent.consultationContext,
       faceToFace: true,

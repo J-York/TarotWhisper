@@ -96,6 +96,7 @@ export interface RunAgentTurnParams {
   question: string;
   consultationContext?: string;
   faceToFace?: boolean;
+  spokenSummary?: boolean;
   apiConfig: ApiConfig;
   signal: AbortSignal;
   callbacks: AgentTurnCallbacks;
@@ -129,7 +130,7 @@ export async function chooseSpreadForQuestion(
 export async function runAgentTurn(
   params: RunAgentTurnParams,
 ): Promise<AgentTurnResult> {
-  const { question, consultationContext, faceToFace, apiConfig, signal, callbacks } = params;
+  const { question, consultationContext, faceToFace, spokenSummary, apiConfig, signal, callbacks } = params;
 
   // ── 阶段 1：选牌阵决策 ──
   const { spread, reason } = await chooseSpreadForQuestion(question, apiConfig, signal);
@@ -151,6 +152,7 @@ export async function runAgentTurn(
   const prompt = buildInterpretationPrompt(question, spread, drawnCards, {
     consultationContext,
     faceToFace,
+    spokenSummary,
   });
 
   const result = await streamRaw(prompt, apiConfig, signal, {
@@ -177,6 +179,7 @@ export interface RerunAgentInterpretationParams {
   previousInterpretation?: string;
   consultationContext?: string;
   faceToFace?: boolean;
+  spokenSummary?: boolean;
   apiConfig: ApiConfig;
   signal: AbortSignal;
   callbacks: AgentTurnCallbacks;
@@ -193,6 +196,7 @@ export async function rerunAgentInterpretation(
     previousInterpretation,
     consultationContext,
     faceToFace,
+    spokenSummary,
     apiConfig,
     signal,
     callbacks,
@@ -201,6 +205,7 @@ export async function rerunAgentInterpretation(
     buildInterpretationPrompt(question, spread, drawnCards, {
       consultationContext,
       faceToFace,
+      spokenSummary,
     }),
     previousInterpretation,
   );
@@ -326,6 +331,7 @@ export interface StreamFollowUpInterpretationParams {
   additionalCards: DrawnCard[];
   consultationContext?: string;
   faceToFace?: boolean;
+  spokenSummary?: boolean;
   apiConfig: ApiConfig;
   signal: AbortSignal;
   callbacks: FollowUpTurnCallbacks;
@@ -341,6 +347,7 @@ function buildFollowUpInterpretPrompt(params: {
   additionalCards: DrawnCard[];
   consultationContext?: string;
   faceToFace?: boolean;
+  spokenSummary?: boolean;
 }): string {
   const {
     originalQuestion,
@@ -352,9 +359,10 @@ function buildFollowUpInterpretPrompt(params: {
     additionalCards,
     consultationContext,
     faceToFace,
+    spokenSummary,
   } = params;
 
-  const dialogueOptions = { consultationContext, faceToFace };
+  const dialogueOptions = { consultationContext, faceToFace, spokenSummary };
 
   return decision === 'draw'
     ? buildFollowUpWithExtrasPrompt(
@@ -404,6 +412,7 @@ export interface RunFollowUpTurnParams {
   followUpQuestion: string;
   consultationContext?: string;
   faceToFace?: boolean;
+  spokenSummary?: boolean;
   apiConfig: ApiConfig;
   signal: AbortSignal;
   callbacks: FollowUpTurnCallbacks;
@@ -421,6 +430,7 @@ export async function runFollowUpTurn(
     followUpQuestion,
     consultationContext,
     faceToFace,
+    spokenSummary,
     apiConfig,
     signal,
     callbacks,
@@ -467,6 +477,7 @@ export async function runFollowUpTurn(
     additionalCards,
     consultationContext,
     faceToFace,
+    spokenSummary,
     apiConfig,
     signal,
     callbacks,
@@ -493,6 +504,7 @@ export interface RerunFollowUpInterpretationParams {
   previousFollowUpInterpretation?: string;
   consultationContext?: string;
   faceToFace?: boolean;
+  spokenSummary?: boolean;
   apiConfig: ApiConfig;
   signal: AbortSignal;
   callbacks: FollowUpTurnCallbacks;
@@ -551,6 +563,7 @@ export interface OracleConsultationResult extends OracleDialogueResult {
 export interface StreamOracleConsultationParams {
   history: ConsultationTurn[];
   forcePropose?: boolean;
+  spokenSummary?: boolean;
   apiConfig: ApiConfig;
   signal: AbortSignal;
   callbacks?: OracleConsultationCallbacks;
@@ -562,8 +575,8 @@ export interface StreamOracleConsultationParams {
 export async function streamOracleConsultation(
   params: StreamOracleConsultationParams,
 ): Promise<OracleConsultationResult> {
-  const { history, forcePropose = false, apiConfig, signal, callbacks } = params;
-  const messages = buildOracleConsultationMessages(history, { forcePropose });
+  const { history, forcePropose = false, spokenSummary = false, apiConfig, signal, callbacks } = params;
+  const messages = buildOracleConsultationMessages(history, { forcePropose, spokenSummary });
 
   let rawStreamed = '';
 
