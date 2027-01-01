@@ -184,6 +184,6 @@ Run `npm run lint && npm run test` before opening a PR.
 
 ## License
 
-Source code is released under the [MIT License](./LICENSE).
+Source code is released under the [MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE).
 
 That covers the code only — **not** the card imagery under `public/cards/`. Those files are derived from the Rider–Waite–Smith deck (Pamela Colman Smith, 1909), public domain in the US and most jurisdictions, but the specific scans come from a third-party archive. Confirm the terms applying to them yourself before redistributing or using them commercially.

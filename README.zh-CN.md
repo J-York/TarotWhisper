@@ -120,6 +120,6 @@ npm test
 
 ## 许可证
 
-源代码以 [MIT License](./LICENSE) 发布。
+源代码以 [MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE) 发布。
 
 该许可仅覆盖代码，**不包含** `public/cards/` 下的牌面素材。这些图片源自 Rider–Waite–Smith 牌组（Pamela Colman Smith，1909），在美国及多数司法辖区已进入公有领域，但具体扫描件取自第三方档案站点，请在再分发或商用前自行确认其授权范围。
